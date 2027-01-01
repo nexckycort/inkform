@@ -23,7 +23,7 @@ mod android {
         JNIEnv,
     };
     #[no_mangle]
-    pub extern "system" fn Java_com_inkform_Engine_command(
+    pub extern "system" fn Java_cc_evuo_inkform_Engine_command(
         mut env: JNIEnv,
         _: JObject,
         dir: JString,
@@ -40,7 +40,7 @@ mod android {
             .unwrap_or_default()
     }
     #[no_mangle]
-    pub extern "system" fn Java_com_inkform_Engine_draw(
+    pub extern "system" fn Java_cc_evuo_inkform_Engine_draw(
         mut env: JNIEnv,
         _: JObject,
         dir: JString,

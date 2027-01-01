@@ -1,4 +1,19 @@
 {
-  "name": "Inkform",
-  "displayName": "Inkform"
+  "expo": {
+    "name": "Inkform",
+    "slug": "inkform",
+    "owner": "vornway",
+    "version": "1.0.0",
+    "android": {
+      "package": "cc.evuo.inkform"
+    },
+    "ios": {
+      "bundleIdentifier": "cc.evuo.inkform"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1c80c03c-c37a-45db-83c2-191d9aa3f9eb"
+      }
+    }
+  }
 }

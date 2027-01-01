@@ -1,4 +1,4 @@
-package com.inkform
+package cc.evuo.inkform
 
 import android.app.Application
 import com.facebook.react.PackageList

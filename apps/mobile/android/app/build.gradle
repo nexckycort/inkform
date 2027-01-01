@@ -72,20 +72,30 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+def uploadStore = System.getenv("INKFORM_KEYSTORE")
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.inkform"
+    namespace "cc.evuo.inkform"
     defaultConfig {
-        applicationId "com.inkform"
+        applicationId "cc.evuo.inkform"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        versionCode = (System.getenv("INKFORM_VERSION_CODE") ?: "1").toInteger()
         versionName "1.0"
     }
     signingConfigs {
+        if (uploadStore) {
+            upload {
+                storeFile file(uploadStore)
+                storePassword System.getenv("INKFORM_STORE_PASSWORD")
+                keyAlias System.getenv("INKFORM_KEY_ALIAS")
+                keyPassword System.getenv("INKFORM_KEY_PASSWORD")
+            }
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -98,9 +108,7 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig uploadStore ? signingConfigs.upload : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
@@ -131,3 +139,9 @@ def buildRust = tasks.register("buildInkform", Exec) {
     commandLine(["bash", "scripts/android-rust.sh"] + rustAbis.toList())
 }
 preBuild.dependsOn(buildRust)
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    doFirst {
+        if (!uploadStore && android.buildTypes.release.signingConfig == android.signingConfigs.debug) throw new GradleException("A private upload key is required for Play bundles.")
+    }
+}

@@ -1,4 +1,4 @@
-package com.inkform
+package cc.evuo.inkform
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

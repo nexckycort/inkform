@@ -19,7 +19,7 @@ RCT_EXPORT_MODULE(InkEngine)
 - (dispatch_queue_t)methodQueue {
   static dispatch_queue_t queue;
   static dispatch_once_t once;
-  dispatch_once(&once, ^{queue = dispatch_queue_create("com.inkform.commands", DISPATCH_QUEUE_SERIAL);});
+  dispatch_once(&once, ^{queue = dispatch_queue_create("cc.evuo.inkform.commands", DISPATCH_QUEUE_SERIAL);});
   return queue;
 }
 RCT_EXPORT_METHOD(run:(NSString *)request resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
@@ -48,7 +48,7 @@ RCT_EXPORT_METHOD(run:(NSString *)request resolve:(RCTPromiseResolveBlock)resolv
 @implementation InkPreview
 - (instancetype)init {
   if ((self = [super initWithFrame:CGRectZero])) {
-    _worker = dispatch_queue_create("com.inkform.frames", DISPATCH_QUEUE_SERIAL);
+    _worker = dispatch_queue_create("cc.evuo.inkform.frames", DISPATCH_QUEUE_SERIAL);
   }
   return self;
 }

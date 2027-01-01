@@ -12,3 +12,15 @@ target/
 *.mp4
 *.mov
 *.gesture-telemetry.json
+
+# Release credentials and local builds
+*.p8
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.aab
+*.apk
+*.ipa
+credentials.json
+gha-creds-*.json

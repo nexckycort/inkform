@@ -1,4 +1,4 @@
-package com.inkform
+package cc.evuo.inkform
 
 import android.content.Context
 import android.graphics.Bitmap

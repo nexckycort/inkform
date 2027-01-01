@@ -1,0 +1,11 @@
+{
+  "cli": { "version": ">= 27.5.0", "appVersionSource": "remote" },
+  "build": {
+    "production": {
+      "autoIncrement": true,
+      "environment": "production",
+      "credentialsSource": "remote",
+      "android": { "buildType": "app-bundle" }
+    }
+  }
+}
