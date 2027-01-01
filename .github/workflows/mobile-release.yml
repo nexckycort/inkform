@@ -8,7 +8,11 @@ on:
         default: all
         required: true
       submit:
-        description: Send builds to Play internal and production, and TestFlight
+        description: Submit builds to the selected Play tracks and/or TestFlight
+        type: boolean
+        default: false
+      internal-only:
+        description: Limit Google Play submission to internal testing
         type: boolean
         default: false
   push:
@@ -104,4 +108,5 @@ jobs:
       id-token: write
     uses: ./.github/workflows/play-upload.yml
     with:
+      internal-only: ${{ github.event_name == 'workflow_dispatch' && inputs.internal-only }}
       version: ${{ format('{0}', github.run_number) }}

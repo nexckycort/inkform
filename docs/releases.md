@@ -10,7 +10,9 @@ Run **iOS build check** manually in GitHub Actions to link an unsigned release a
 
 Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.
 
-Enable submission to publish the same Android bundle to internal testing and production in one Play edit and to upload the iOS archive to TestFlight. Pushing a tag matching `mobile/v*` also requests both submissions. Before tagging, check the commit, both store records, release notes, countries and any pending changes in Play Console. A commit can send other pending changes for review. Google and Apple control processing and approval.
+For internal testing only, select Android and enable both submission and **Limit Google Play submission to internal testing**. This leaves the production track untouched.
+
+With the default track selection, enable submission to publish the same Android bundle to internal testing and production in one Play edit and to upload the iOS archive to TestFlight. Pushing a tag matching `mobile/v*` also requests both submissions. Before tagging, check the commit, both store records, release notes, countries and any pending changes in Play Console. A commit can send other pending changes for review. Google and Apple control processing and approval.
 
 For a new app, create the first release in Play Console and create the App Store Connect record before enabling submission. TestFlight upload does not submit an App Store production version.
 

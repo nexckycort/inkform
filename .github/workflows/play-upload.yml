@@ -4,6 +4,9 @@ name: Play upload
 on:
   workflow_call:
     inputs:
+      internal-only:
+        type: boolean
+        default: false
       verify-only:
         type: boolean
         default: false
@@ -63,6 +66,7 @@ jobs:
         name: Upload the AAB
         env:
           TOKEN: ${{ steps.google.outputs.access_token }}
+          INTERNAL_ONLY: ${{ inputs.internal-only }}
           AAB: ${{ runner.temp }}/inkform.aab
           API: https://androidpublisher.googleapis.com/androidpublisher/v3/applications/cc.evuo.inkform
           UPLOAD_API: https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/cc.evuo.inkform
@@ -75,10 +79,17 @@ jobs:
           notes=$(for file in apps/mobile/store/google-play/*/whats-new.txt; do
             jq -n --arg language "$(basename "$(dirname "$file")")" --rawfile text "$file" '{language: $language, text: ($text | rtrimstr("\n"))}'
           done | jq -s .)
-          for track in internal production; do
+          tracks=(internal)
+          if [[ "$INTERNAL_ONLY" != true ]]; then tracks+=(production); fi
+          for track in "${tracks[@]}"; do
             jq -n --arg track "$track" --arg code "$code" --argjson notes "$notes" \
               '{track: $track, releases: [{versionCodes: [$code], status: "completed", releaseNotes: $notes}]}' |
               play -X PUT -H 'Content-Type: application/json' --data @- "$API/edits/$edit/tracks/$track" > /dev/null
           done
           play -X POST "$API/edits/$edit:commit" > /dev/null
-          echo "- Play version code $code on the internal track and sent to review on production" >> "$GITHUB_STEP_SUMMARY"
+          check=$(play -X POST "$API/edits" | jq -er .id)
+          trap 'play -X DELETE "$API/edits/$check" > /dev/null' EXIT
+          play "$API/edits/$check/tracks/internal" | jq -e --arg code "$code" '
+            .releases[] | select(.status == "completed" and (.versionCodes | index($code))) |
+            {name, versionCodes, status}'
+          echo "Play version code $code submitted to ${tracks[*]}" >> "$GITHUB_STEP_SUMMARY"
