@@ -181,6 +181,56 @@ mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
     #[test]
+    fn interrupted_transfers_preserve_the_open_project_and_remove_partial_imports() -> Result<()> {
+        let root = std::env::temp_dir().join(id());
+        let receiving = root.join("receiving");
+        fs::create_dir_all(&receiving)?;
+        let source = store(&root, &RgbaImage::from_pixel(1200, 3, Rgba([0, 0, 0, 100])))?;
+        let mask = store(&root, &RgbaImage::from_pixel(1200, 3, Rgba([128; 4])))?;
+        let layer = json!({
+            "file":source,"mask":mask,"x":0,"y":0,"scale":1,"rotation":0,
+            "opacity":1,"visible":false,"lettering":{"text":"Aurora","font":"Serif"}
+        });
+        let scene = json!({
+            "width":1200,"height":3,"angle":[0,0],"style":"original",
+            "contrast":0,"lights":[],"layers":[layer]
+        });
+        let project = json!({"index":0,"version":5,"entries":[{"scene":scene}]});
+        let archive = save(&root, &project)?;
+        let bytes = fs::read(root.join(archive["name"].as_str().unwrap()))?;
+        let journal = receiving.join("studio.json");
+        fs::write(&journal, b"original")?;
+        let incoming = receiving.join("incoming.inkform");
+        let req = json!({"op":"unpack","manifest":project});
+        let header = 12 + serde_json::to_vec(&project)?.len();
+        let second = header + 4 + fs::metadata(root.join(source))?.len() as usize;
+        for cut in [
+            0,
+            7,
+            10,
+            header - 1,
+            header,
+            second - 4,
+            second,
+            second + 3,
+            bytes.len() - 16,
+        ] {
+            fs::write(&incoming, &bytes[..cut])?;
+            assert!(command(&receiving, &req).is_err(), "accepted {cut} bytes");
+            assert_eq!(fs::read(&journal)?, b"original");
+            assert_eq!(fs::read_dir(&receiving)?.count(), 2);
+        }
+        fs::write(&incoming, &bytes)?;
+        let recovered = command(&receiving, &req)?;
+        let restored = &recovered["entries"][0]["scene"]["layers"][0];
+        assert_eq!(restored["lettering"], layer["lettering"]);
+        assert_eq!(restored["visible"], false);
+        assert_eq!(fs::read(&journal)?, b"original");
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
     fn history_with_masks_round_trips_to_a_different_device() -> Result<()> {
         let a = std::env::temp_dir().join(id());
         let b = a.join("other");
