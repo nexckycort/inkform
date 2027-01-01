@@ -422,3 +422,32 @@ fn upscale_uses_local_artwork_and_leaves_the_source_unchanged() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn body_preview_uses_visible_ink_and_leaves_exports_full_size() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let src = RgbaImage::from_fn(2160, 64, |x, _| {
+        if x < 1080 {
+            Rgba([0, 0, 0, 255])
+        } else {
+            Rgba([255; 4])
+        }
+    });
+    let mut request =
+        json!({"op":"export","scene":scene(&store(&root, &src)?,2160,64),"bodyPreview":true});
+    let render = |req: &Value| -> Result<RgbaImage> {
+        let out = command(&root, &req.to_string())?;
+        Ok(image::open(out["path"].as_str().unwrap())?.into_rgba8())
+    };
+    let texture = render(&request)?;
+    assert_eq!(texture.dimensions(), (1080, 32));
+    assert_eq!(texture[(100, 16)][3], 255);
+    assert_eq!(texture[(900, 16)][3], 0);
+    request["scene"]["layers"][0]["visible"] = json!(false);
+    assert!(render(&request).is_err());
+    request["bodyPreview"] = json!(false);
+    assert_eq!(render(&request)?.dimensions(), (2160, 64));
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

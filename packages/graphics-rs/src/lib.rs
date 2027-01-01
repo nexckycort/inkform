@@ -166,7 +166,14 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     if op == "export" && req.get("print").is_some() {
         return print::export(root, &req, w, h);
     }
-    let mut img = if op == "export" && req["transparent"] == true {
+    let mut img = if op == "export" && req["bodyPreview"] == true {
+        let (width, height) = scene.dimensions(1080)?;
+        let ink = scene.transparent(root, width, height, true)?;
+        if !ink.pixels().any(|pixel| pixel[3] != 0) {
+            return Err("No visible ink".into());
+        }
+        ink
+    } else if op == "export" && req["transparent"] == true {
         scene.transparent(root, w, h, req["inkOnly"] == true)?
     } else {
         scene.render(root, w, h, false)?
