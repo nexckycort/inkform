@@ -45,6 +45,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: android-actions/setup-android@v3
+        if: matrix.platform == 'android'
       - name: Install Android and Rust targets
         if: matrix.platform == 'android'
         run: |
