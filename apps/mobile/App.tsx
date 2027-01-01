@@ -1,17 +1,19 @@
 import { decodeStudio, sample, Studio } from '@inkform/core'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, StatusBar, Text, View } from 'react-native'
+import { ActivityIndicator, StatusBar, View } from 'react-native'
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
 import { run } from './modules/inkform-engine/src'
 import { bg, Button, mint, s } from './src/components/ui'
 import Editor from './src/editor/editor'
+import { restoreLocale, Text } from './src/locale'
 
 export default function App() {
   const [project, setProject] = useState<{ root: string; studio: Studio }>()
   const [error, setError] = useState('')
   const load = () => {
     void run('open')
-      .then(({ root, data }) => {
+      .then(({ root, data, language }) => {
+        restoreLocale(language)
         setProject({
           root,
           studio: data === null ? sample() : decodeStudio(data),

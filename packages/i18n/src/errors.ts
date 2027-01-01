@@ -1,4 +1,9 @@
 export const errors = {
+  'Engine error': 'Error del motor de edición',
+  'Transparent edges. Mark the object to keep.':
+    'Los bordes son transparentes. Marca el objeto que quieres conservar.',
+  'Mark a smaller area on the selected layer.':
+    'Marca una zona más pequeña en la capa seleccionada.',
   'Could not open the image': 'No se pudo abrir la imagen',
   'Update Inkform to open this project.':
     'Actualiza Inkform para abrir este proyecto.',

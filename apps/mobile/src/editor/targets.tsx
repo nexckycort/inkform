@@ -2,8 +2,9 @@ import type { Scene } from '@inkform/core'
 import { palette } from '@inkform/theme'
 import Layers from 'lucide-react-native/icons/layers-3'
 import { useRef, useEffect } from 'react'
-import { Image, Pressable, ScrollView, Text, View } from 'react-native'
+import { Image, ScrollView, View } from 'react-native'
 import { mint, s } from '../components/ui'
+import { Text, Pressable } from '../locale'
 
 export type Target = {
   root: string

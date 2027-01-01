@@ -3,20 +3,18 @@ import { palette } from '@inkform/theme'
 import X from 'lucide-react-native/icons/x'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Alert,
   Modal,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { InkCanvas, run } from '../../modules/inkform-engine/src'
 import { Button, mint, s, Title } from '../components/ui'
+import { Text, TextInput, Alert, useLocale } from '../locale'
 
 type Plan = ReturnType<typeof engineDecoders.layout>
 function Proof({ scene, plan }: { scene: Scene; plan?: Plan }) {
@@ -107,10 +105,33 @@ function Proof({ scene, plan }: { scene: Scene; plan?: Plan }) {
 type Props = {
   scene: Scene
   close: () => void
-  share: (print?: PrintOptions) => void
+  share: (
+    print?: PrintOptions,
+    transparent?: boolean,
+    direct?: boolean,
+    inkOnly?: boolean
+  ) => void
 }
 export function ExportSheet({ scene, close, share }: Props) {
-  const [pdf, setPdf] = useState(false)
+  const { t, locale } = useLocale()
+  const decimal = (value: number) =>
+    String(value).replace('.', locale === 'es' ? ',' : '.')
+  const [format, setFormat] = useState<'png' | 'pdf' | 'svg'>('png')
+  const [background, setBackground] = useState<
+    'Paper' | 'Transparent' | 'Ink only'
+  >('Paper')
+  const [dpi, setDpi] = useState<PrintOptions['thermal']>()
+  const [multi, setMulti] = useState<'Artwork' | 'Separate' | 'Proofs'>(
+    'Artwork'
+  )
+  const [stroke, setStroke] = useState<number>()
+  const pdf = format === 'pdf'
+  const sized = format !== 'png'
+  const separate = pdf && multi === 'Separate'
+  const proofs = pdf && multi === 'Proofs'
+  const stencil = scene.style === 'transfer'
+  const thermal = pdf && !proofs ? dpi : undefined
+  const strokeMm = stencil && !proofs ? stroke : undefined
   const [paper, setPaper] = useState<PrintOptions['paper']>('A4')
   const [axis, setAxis] = useState<PrintOptions['axis']>('width')
   const [mirror, setMirror] = useState(false)
@@ -141,16 +162,33 @@ export function ExportSheet({ scene, close, share }: Props) {
     plan?: Plan
     error?: string
   }>()
-  const options = useMemo(
-    () => ({ paper, axis, mirror, millimeters: mm, ...(crop ? { crop } : {}) }),
-    [paper, axis, mirror, mm, crop]
+  const options = useMemo<PrintOptions>(
+    () => ({
+      paper,
+      axis,
+      mirror,
+      millimeters: mm,
+      format: format === 'svg' ? 'svg' : 'pdf',
+      proofs,
+      separate,
+      ...(strokeMm ? { strokeMm } : {}),
+      ...(thermal ? { thermal } : {}),
+      ...(crop ? { crop } : {}),
+    }),
+    [paper, axis, mirror, mm, format, proofs, separate, strokeMm, thermal, crop]
   )
   const valid = Number.isFinite(mm) && mm >= 10 && mm <= 1500
   const insets = useSafeAreaInsets()
   const [visible, setVisible] = useState(true)
   const afterDismiss = useRef<() => void>(close)
-  const send = () => share(pdf ? options : undefined)
-  function submit() {
+  function submit(direct = false) {
+    const send = () =>
+      share(
+        sized ? options : undefined,
+        !sized && background !== 'Paper',
+        direct,
+        !sized && background === 'Ink only'
+      )
     if (Platform.OS !== 'ios') {
       send()
       return
@@ -159,7 +197,7 @@ export function ExportSheet({ scene, close, share }: Props) {
     setVisible(false)
   }
   useEffect(() => {
-    if (!pdf || !valid) return undefined
+    if (!sized || !valid) return undefined
     let active = true
     void run('layout', { scene, print: options })
       .then((plan) => {
@@ -175,11 +213,12 @@ export function ExportSheet({ scene, close, share }: Props) {
     return () => {
       active = false
     }
-  }, [options, scene, pdf, valid])
+  }, [options, scene, sized, valid])
   const ready = result?.options === options ? result : undefined
-  const plan = pdf ? ready?.plan : undefined
+  const plan = sized ? ready?.plan : undefined
   const factor = unit === 'cm' ? 10 : 25.4
-  const display = (value: number) => Number((value / factor).toFixed(2))
+  const display = (value: number) =>
+    decimal(Number((value / factor).toFixed(2)))
   return (
     <Modal
       visible={visible}
@@ -218,30 +257,49 @@ export function ExportSheet({ scene, close, share }: Props) {
               <Button
                 style={s.fill}
                 label='PNG image'
-                active={!pdf}
-                onPress={() => setPdf(false)}
+                active={!sized}
+                onPress={() => setFormat('png')}
               />
               <Button
                 style={s.fill}
                 label='Print PDF'
                 active={pdf}
-                onPress={() => setPdf(true)}
+                onPress={() => setFormat('pdf')}
+              />
+              <Button
+                style={s.fill}
+                label='SVG'
+                active={format === 'svg'}
+                onPress={() => setFormat('svg')}
               />
             </View>
             <Proof scene={scene} plan={plan} />
-            {pdf ? (
+            {sized ? (
               <>
-                <View style={s.row}>
-                  {(['A4', 'Letter'] as const).map((p) => (
-                    <Button
-                      style={s.fill}
-                      label={p}
-                      key={p}
-                      active={p === paper}
-                      onPress={() => setPaper(p)}
-                    />
-                  ))}
-                </View>
+                {pdf ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={s.row}
+                  >
+                    {(['A4', 'Letter', 'A3', 'Legal', 'Tabloid'] as const).map(
+                      (p) => (
+                        <Button
+                          style={s.fill}
+                          label={p}
+                          key={p}
+                          active={p === paper}
+                          onPress={() => setPaper(p)}
+                        />
+                      )
+                    )}
+                  </ScrollView>
+                ) : (
+                  <Text style={s.small}>
+                    Trace dark shapes as closed paths. White areas stay
+                    transparent.
+                  </Text>
+                )}
                 <View style={s.row}>
                   <Button
                     style={s.fill}
@@ -275,7 +333,7 @@ export function ExportSheet({ scene, close, share }: Props) {
                       onPress={() => {
                         if (valid)
                           setSize(
-                            String(
+                            decimal(
                               Number((mm / (u === 'cm' ? 10 : 25.4)).toFixed(3))
                             )
                           )
@@ -309,16 +367,20 @@ export function ExportSheet({ scene, close, share }: Props) {
                     <View style={[s.fill, { gap: 4 }]}>
                       <Text style={s.text}>
                         {display(plan.width)} × {display(plan.height)} {unit} ·{' '}
-                        {plan.ppi} ppi
+                        {plan.ppi} {t('ppi')}
                       </Text>
-                      <Text style={s.small}>
-                        {plan.cols * plan.rows}{' '}
-                        {plan.cols * plan.rows === 1 ? 'sheet' : 'sheets'} ·{' '}
-                        {plan.cols} × {plan.rows} ·{' '}
-                        {plan.paperWidth > plan.paperHeight
-                          ? 'Landscape'
-                          : 'Portrait'}
-                      </Text>
+                      {pdf && (
+                        <Text style={s.small}>
+                          {plan.cols * plan.rows * (separate ? 3 : 1)}{' '}
+                          {!separate && plan.cols * plan.rows === 1
+                            ? 'sheet'
+                            : 'sheets'}{' '}
+                          · {plan.cols} × {plan.rows} ·{' '}
+                          {plan.paperWidth > plan.paperHeight
+                            ? 'Landscape'
+                            : 'Portrait orientation'}
+                        </Text>
+                      )}
                     </View>
                   ) : (
                     <Text style={[s.small, s.fill]}>
@@ -328,30 +390,139 @@ export function ExportSheet({ scene, close, share }: Props) {
                     </Text>
                   )}
                 </View>
+                {pdf && (
+                  <View style={s.row}>
+                    {(['Artwork', 'Separate', 'Proofs'] as const).map(
+                      (mode) => (
+                        <Button
+                          style={s.fill}
+                          key={mode}
+                          label={mode}
+                          active={multi === mode}
+                          disabled={
+                            mode === 'Separate' &&
+                            (!stencil || !scene.stencil.shade)
+                          }
+                          onPress={() => setMulti(mode)}
+                        />
+                      )
+                    )}
+                  </View>
+                )}
+                {proofs && (
+                  <Text style={s.small}>
+                    Three sizes on one sheet at 100%, 85% and 70%. Uses the
+                    artwork's line weight.
+                  </Text>
+                )}
+                {pdf && !proofs && (
+                  <>
+                    <Text style={s.small}>
+                      {separate
+                        ? t(
+                            'Print aligned outlines, fine details and shadow dots on separate sheets.'
+                          )
+                        : t(
+                            'Use Stencil with shadow dots to separate outlines, details and shading.'
+                          )}
+                    </Text>
+                    <View style={s.row}>
+                      {([undefined, 203, 300] as const).map((value) => (
+                        <Button
+                          key={value ?? 0}
+                          style={s.fill}
+                          label={value ? value + ' ' + t('dpi') : 'Standard'}
+                          active={value === thermal}
+                          onPress={() => setDpi(value)}
+                        />
+                      ))}
+                    </View>
+                    <Text style={s.small}>
+                      Thermal profiles use one-bit black and white. Choose your
+                      printer resolution.
+                    </Text>
+                  </>
+                )}
+                {stencil && !proofs && (
+                  <>
+                    <Text style={s.small}>
+                      Target line width · rounded to source pixels
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={s.row}
+                    >
+                      {([undefined, 0.2, 0.35, 0.5, 0.75, 1] as const).map(
+                        (value) => (
+                          <Button
+                            key={value ?? 0}
+                            label={value ? decimal(value) + ' mm' : 'Original'}
+                            active={stroke === value}
+                            onPress={() => setStroke(value)}
+                          />
+                        )
+                      )}
+                    </ScrollView>
+                  </>
+                )}
                 {plan && plan.ppi < 150 && (
                   <Text style={[s.small, { color: palette.red }]}>
                     Low resolution at this size. Check fine lines before
                     transfer.
                   </Text>
                 )}
-                <Text style={s.small}>
-                  Print at 100% and measure the 50 mm guide.
-                  {plan && plan.rows * plan.cols > 1
-                    ? ' Align the marks with 8 mm of overlap.'
-                    : ''}
-                </Text>
+                {pdf && (
+                  <Text style={s.small}>
+                    Print at 100% and measure the 50 mm guide.
+                    {plan && plan.rows * plan.cols > 1
+                      ? ' Align the marks with 8 mm of overlap.'
+                      : ''}
+                  </Text>
+                )}
               </>
             ) : (
-              <Text style={s.text}>
-                {scene.width} × {scene.height} px · Full project resolution
-              </Text>
+              <>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.row}
+                >
+                  {(['Paper', 'Transparent', 'Ink only'] as const).map(
+                    (value) => (
+                      <Button
+                        key={value}
+                        label={value}
+                        active={background === value}
+                        onPress={() => setBackground(value)}
+                      />
+                    )
+                  )}
+                </ScrollView>
+                <Text style={s.text}>
+                  {scene.width} × {scene.height} px ·{' '}
+                  {t('Full project resolution')}
+                </Text>
+                {background === 'Ink only' && (
+                  <Text style={s.small}>
+                    Remove white from the entire design, including highlights.
+                  </Text>
+                )}
+              </>
+            )}
+            {pdf && (
+              <Button
+                label='Print now'
+                disabled={!plan || measuring}
+                onPress={() => submit(true)}
+              />
             )}
             <Button
               variant='primary'
               style={{ minHeight: 46 }}
-              label={pdf ? 'Share PDF' : 'Share PNG'}
-              disabled={pdf && (!plan || measuring)}
-              onPress={submit}
+              label={'Share ' + format.toUpperCase()}
+              disabled={sized && (!plan || measuring)}
+              onPress={() => submit()}
             />
           </ScrollView>
         </View>

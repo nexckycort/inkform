@@ -1,7 +1,8 @@
 import { colors, rgb, type Light } from '@inkform/core'
 import { palette } from '@inkform/theme'
-import { Pressable, Text, View } from 'react-native'
+import { View } from 'react-native'
 import { s } from '../components/ui'
+import { Text, Pressable } from '../locale'
 
 const presets = [
   { name: 'Studio', left: 0, right: 0, key: 0.7, fill: 0.25 },
@@ -62,7 +63,13 @@ export function LightPresets({
               }}
             />
           </View>
-          <Text style={[s.text, { fontSize: 11 }]}>{name}</Text>
+          <Text
+            adjustsFontSizeToFit
+            numberOfLines={1}
+            style={[s.text, { fontSize: 11, flexShrink: 1 }]}
+          >
+            {name === 'Split' ? 'Split light' : name}
+          </Text>
         </Pressable>
       ))}
     </View>

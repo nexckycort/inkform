@@ -1,5 +1,6 @@
 import {
   tryOn,
+  type ImageFile,
   editLayer,
   type PrintOptions,
   aimLight,
@@ -25,37 +26,38 @@ import X from 'lucide-react-native/icons/x'
 import { useEffect, useState } from 'react'
 import {
   ActivityIndicator,
-  Alert,
+  NativeModules,
   Modal,
-  Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   useWindowDimensions,
 } from 'react-native'
 import { pick, run } from '../../modules/inkform-engine/src'
 import { Button, Logo, mint, s } from '../components/ui'
+import { Text, Pressable, Alert, useLocale } from '../locale'
+import { cleanBrush } from './brush-tools'
 import { ColorPanel } from './color-panel'
 import { createDraft } from './draft'
 import { ExportSheet } from './export-sheet'
 import { Generate } from './generate'
+import { Lettering } from './lettering'
+import { Library } from './library'
+import { LivePreview } from './live'
 import { Looks } from './looks'
 import Stage from './stage'
 import {
-  Angle,
-  BrushState,
-  BrushTools,
-  Layers,
-  Lighting,
-  Tool,
-  Toolbar,
-} from './tools'
+  StudioMenu,
+  type StudioAction,
+  openFile,
+  saveFile,
+  keepCanvas,
+} from './studio-menu'
+import { Angle, BrushTools, Layers, Lighting, Tool, Toolbar } from './tools'
 import { WrapPanel } from './wrap-panel'
 
 const fail = (e: unknown) =>
   Alert.alert('Inkform', e instanceof Error ? e.message : String(e))
-const cleanBrush: BrushState = { brush: 0.09, restore: false, strokes: [] }
 export default function Editor({
   studio,
   root,
@@ -63,6 +65,9 @@ export default function Editor({
   studio: Studio
   root: string
 }) {
+  const { t } = useLocale()
+  const [sheet, show] = useState<'menu' | 'library' | 'lettering' | 'live'>()
+  const close = () => show(undefined)
   const [project, setProject] = useState(studio)
   const [tool, choose] = useState<Tool>('light')
   const [busy, setBusy] = useState('')
@@ -91,7 +96,7 @@ export default function Editor({
   function apply(next: Scene, title: string) {
     preview()
     setProject((current) => commit(current, next, title))
-    paint(cleanBrush)
+    paint((previous) => ({ ...previous, strokes: [] }))
   }
   function jump(next: number) {
     preview()
@@ -140,40 +145,37 @@ export default function Editor({
     setGlobalLight(true)
     choose('light')
   }
-  function importFile(add = false) {
-    void task('Opening image', async () => {
-      const image = await pick()
-      if (!image) return
-      if (!add) {
-        load(initial(image))
+  function addImage(image: ImageFile, name: string) {
+    apply(
+      {
+        ...base,
+        layers: [...base.layers, { ...layer(image.file, name), scale: 0.6 }],
+      },
+      'New layer'
+    )
+    select(base.layers.length)
+    choose('layers')
+  }
+  function perform(action: StudioAction) {
+    if (action === 'library' || action === 'lettering') return show(action)
+    close()
+    void task('Preparing project', async () => {
+      if (action === 'save') return saveFile(project)
+      if (action === 'add') {
+        const photo = await pick()
+        if (photo) addImage(photo, 'Image ' + (base.layers.length + 1))
         return
       }
-      apply(
-        {
-          ...base,
-          layers: [
-            ...base.layers,
-            {
-              ...layer(image.file, 'Image ' + (base.layers.length + 1)),
-              scale: 0.6,
-            },
-          ],
-        },
-        'New layer'
-      )
-      select(base.layers.length)
+      const next =
+        action === 'gallery'
+          ? await pick().then((image) => image && initial(image))
+          : action === 'open'
+            ? await openFile()
+            : sample()
+      if (!next) return
+      await keepCanvas(project, t('Recovered canvas'))
+      load(next)
     })
-  }
-  function start() {
-    Alert.alert(
-      'Replace design',
-      'This will replace the current project and its history. Export a PNG first to keep the result.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Sample', onPress: () => load(sample()) },
-        { text: 'Gallery', onPress: () => importFile() },
-      ]
-    )
   }
   function process(op: 'split' | 'cut' | 'erase') {
     const title = {
@@ -218,17 +220,36 @@ export default function Editor({
       apply(editLayer(base, index, fit), 'Auto fit to photo')
     })
   }
-  function share(print?: PrintOptions) {
+  function share(
+    print?: PrintOptions,
+    transparent = false,
+    direct = false,
+    inkOnly = false
+  ) {
     showExport(false)
     void task(print ? 'Preparing print' : 'Exporting PNG', async () => {
-      const { path } = await run('export', { scene: base, print })
+      const { path } = await run('export', {
+        scene: base,
+        print,
+        transparent,
+        inkOnly,
+      })
+      if (direct) {
+        await NativeModules.InkOutput.print(path)
+        return
+      }
       const url = 'file://' + path
       const { default: Share } = await import('react-native-share')
       await Share.open({
         url,
-        type: print ? 'application/pdf' : 'image/png',
+        type:
+          print?.format === 'svg'
+            ? 'image/svg+xml'
+            : print
+              ? 'application/pdf'
+              : 'image/png',
         failOnCancel: false,
-        title: 'Export design',
+        title: t('Export design'),
       })
     })
   }
@@ -259,6 +280,7 @@ export default function Editor({
         selected={index}
         root={root}
         selectLayer={select}
+        live={() => show('live')}
         fit={fitWrap}
         tryPhoto={tryPhoto}
       />
@@ -272,12 +294,17 @@ export default function Editor({
         index={index}
         select={select}
         tryPhoto={tryPhoto}
-        add={() => importFile(true)}
+        add={() => perform('add')}
         split={() => process('split')}
       />
     ),
     brush: (
       <BrushTools
+        base={base}
+        index={index}
+        apply={apply}
+        task={task}
+        select={select}
         sizes={sizes}
         bookmark={(i) =>
           setSizes(sizes.map((v, j) => (i === j ? brush.brush : v)))
@@ -287,7 +314,14 @@ export default function Editor({
         process={process}
       />
     ),
-    ai: <Generate scene={base} root={root} apply={apply} />,
+    ai: (
+      <Generate
+        strokes={brush.mode === 'Select' ? brush.strokes : []}
+        scene={base}
+        root={root}
+        apply={apply}
+      />
+    ),
   }
   return (
     <>
@@ -307,8 +341,8 @@ export default function Editor({
           <Button
             variant='icon'
             icon={ImagePlus}
-            label={en.import}
-            onPress={start}
+            label='Studio'
+            onPress={() => show('menu')}
           />
           <Button
             variant='icon'
@@ -437,6 +471,32 @@ export default function Editor({
           scene={base}
           close={() => showExport(false)}
           share={share}
+        />
+      )}
+      {sheet === 'menu' && (
+        <StudioMenu
+          full={base.layers.length >= 12}
+          close={close}
+          perform={perform}
+        />
+      )}
+      {sheet === 'library' && (
+        <Library project={project} root={root} load={load} close={close} />
+      )}
+      {sheet === 'lettering' && (
+        <Lettering
+          add={(image) => addImage(image, 'Lettering')}
+          close={close}
+        />
+      )}
+      {sheet === 'live' && (
+        <LivePreview
+          scene={
+            base.layers[0]?.name === 'Photo' && base.layers.length > 1
+              ? { ...base, layers: base.layers.slice(1) }
+              : base
+          }
+          close={close}
         />
       )}
       {busy ? (

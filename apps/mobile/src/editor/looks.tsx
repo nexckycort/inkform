@@ -1,4 +1,5 @@
 import { stencilPresets, type Stencil } from '@inkform/core'
+import { useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { Button, Range, Title, s } from '../components/ui'
 import { useDraft } from './draft'
@@ -18,14 +19,16 @@ const settings = [
 ] as const
 export function Looks({ base, draft, preview, apply }: Edits) {
   const scene = useDraft(draft) ?? base
+  const [patternTab, setPatternTab] = useState(false)
   const change = (patch: Partial<Stencil>) => ({
     ...scene,
     stencil: { ...scene.stencil, ...patch },
   })
+  const stencil = scene.style === 'transfer'
   return (
     <View style={s.panel}>
       <Title
-        text={scene.style === 'transfer' ? 'Stencil' : 'Style'}
+        text={stencil ? 'Stencil' : 'Style'}
         reset={() =>
           apply(
             {
@@ -52,22 +55,61 @@ export function Looks({ base, draft, preview, apply }: Edits) {
           />
         ))}
       </ScrollView>
-      {scene.style === 'transfer' ? (
+      {stencil ? (
         <>
           <View style={s.row}>
-            {Object.entries(stencilPresets).map(([name, preset]) => (
-              <Button
-                key={name}
-                style={s.fill}
-                label={name}
-                active={settings.every(
-                  ([key]) => scene.stencil[key] === preset[key]
-                )}
-                onPress={() => apply(change(preset), name + ' stencil')}
-              />
-            ))}
+            <Button
+              label={patternTab ? 'Presets' : 'Pattern'}
+              onPress={() => setPatternTab(!patternTab)}
+            />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={s.row}
+            >
+              {patternTab
+                ? (['Solid', 'Dash', 'Dot'] as const).map((pattern) => (
+                    <Button
+                      key={pattern}
+                      label={pattern}
+                      active={(scene.stencil.pattern ?? 'Solid') === pattern}
+                      onPress={() =>
+                        apply(change({ pattern }), pattern + ' line')
+                      }
+                    />
+                  ))
+                : Object.entries(stencilPresets).map(([name, preset]) => (
+                    <Button
+                      key={name}
+                      label={name}
+                      active={
+                        (scene.stencil.subject ?? 'General') ===
+                          preset.subject &&
+                        settings.every(
+                          ([key]) => scene.stencil[key] === preset[key]
+                        )
+                      }
+                      onPress={() => apply(change(preset), name + ' stencil')}
+                    />
+                  ))}
+            </ScrollView>
           </View>
-          {settings.map(([key, label]) => (
+          {patternTab && (scene.stencil.pattern ?? 'Solid') !== 'Solid' ? (
+            <Range
+              label='Spacing'
+              value={scene.stencil.spacing ?? 0.4}
+              update={(spacing) => preview(change({ spacing }))}
+              end={(spacing) => apply(change({ spacing }), 'Line spacing')}
+            />
+          ) : (
+            <Range
+              label='Detail'
+              value={scene.stencil.detail}
+              update={(detail) => preview(change({ detail }))}
+              end={(detail) => apply(change({ detail }), 'Detail')}
+            />
+          )}
+          {settings.slice(1).map(([key, label]) => (
             <Range
               key={key}
               label={label}

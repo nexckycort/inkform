@@ -22,6 +22,7 @@ import Svg, {
   Ellipse,
   Line,
 } from 'react-native-svg'
+import { useLocale } from '../../locale'
 
 export const mint = palette.mint,
   bg = palette.bg,
@@ -83,6 +84,7 @@ export const s = StyleSheet.create({
 type Action = {
   icon?: LucideIcon
   label: string
+  literal?: boolean
   onPress: () => void
   onLongPress?: () => void
   active?: boolean
@@ -93,6 +95,7 @@ type Action = {
 export function Button({
   icon: Icon,
   label,
+  literal,
   onPress,
   onLongPress,
   disabled,
@@ -100,13 +103,16 @@ export function Button({
   style,
   variant,
 }: Action) {
+  const { t, locale } = useLocale()
+  const title = literal ? label : t(label)
   const primary = variant === 'primary',
     compact = variant === 'icon'
   const color = primary ? palette.onMint : active ? mint : palette.icon
   return (
     <Pressable
       accessibilityRole='button'
-      accessibilityLabel={label}
+      accessibilityLanguage={locale}
+      accessibilityLabel={title}
       accessibilityState={{ selected: active, disabled }}
       disabled={disabled}
       onLongPress={onLongPress}
@@ -114,6 +120,7 @@ export function Button({
       hitSlop={4}
       style={({ pressed }) => [
         s.button,
+        !compact && { flexShrink: 1 },
         compact && {
           paddingHorizontal: 0,
           width: 36,
@@ -131,9 +138,11 @@ export function Button({
       {!compact && (
         <Text
           numberOfLines={1}
-          style={{ fontSize: 13, fontWeight: '700', color }}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+          style={{ flexShrink: 1, fontSize: 13, fontWeight: '700', color }}
         >
-          {label}
+          {title}
         </Text>
       )}
     </Pressable>
@@ -148,9 +157,12 @@ export function Title({
   reset?: () => void
   children?: React.ReactNode
 }) {
+  const { t, locale } = useLocale()
   return (
     <View style={s.spread}>
-      <Text style={s.h}>{text}</Text>
+      <Text accessibilityLanguage={locale} style={[s.h, { flexShrink: 1 }]}>
+        {t(text)}
+      </Text>
       {children ?? (
         <Button
           variant='icon'
@@ -181,11 +193,19 @@ export function Range({
   update: (v: number) => void
   end: (v: number) => void
 }) {
+  const { t, locale } = useLocale()
+  const title = t(label)
   return (
     <View style={[s.row, { gap: 4 }]}>
-      <Text style={[s.small, { color: palette.label }]}>{label}</Text>
+      <Text
+        accessibilityLanguage={locale}
+        style={[s.small, { color: palette.label }]}
+      >
+        {title}
+      </Text>
       <Slider
-        accessibilityLabel={label}
+        accessibilityLanguage={locale}
+        accessibilityLabel={title}
         style={{ flex: 1, height: 34 }}
         minimumValue={min}
         maximumValue={max}
@@ -208,7 +228,9 @@ export function Range({
         ]}
       >
         {factor === 2
-          ? (value * factor).toFixed(1)
+          ? (value * factor)
+              .toFixed(1)
+              .replace('.', locale === 'es' ? ',' : '.')
           : Math.round(value * factor)}
         {unit}
       </Text>
@@ -250,6 +272,7 @@ export function Orb({
   move: (x: number, y: number) => void
   end: () => void
 }) {
+  const { t, locale } = useLocale()
   const set = (e: GestureResponderEvent) => {
     let x = (e.nativeEvent.locationX / size - 0.5) * 2.3,
       y = (e.nativeEvent.locationY / size - 0.5) * 2.3
@@ -268,7 +291,8 @@ export function Orb({
       .join('')
   return (
     <View
-      accessibilityLabel={angle ? 'Light angle' : 'Light direction'}
+      accessibilityLanguage={locale}
+      accessibilityLabel={t(angle ? 'Light angle' : 'Light direction')}
       style={{ width: size, height: size }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={set}

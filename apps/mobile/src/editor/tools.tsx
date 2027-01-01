@@ -8,7 +8,6 @@ import {
   replace,
   rgb,
   Scene,
-  Stroke,
 } from '@inkform/core'
 import { en } from '@inkform/i18n'
 import { palette } from '@inkform/theme'
@@ -18,12 +17,10 @@ import Box from 'lucide-react-native/icons/box'
 import Brush from 'lucide-react-native/icons/brush'
 import Copy from 'lucide-react-native/icons/copy'
 import Cylinder from 'lucide-react-native/icons/cylinder'
-import Eraser from 'lucide-react-native/icons/eraser'
 import Eye from 'lucide-react-native/icons/eye'
 import EyeOff from 'lucide-react-native/icons/eye-off'
 import FlipHorizontal from 'lucide-react-native/icons/flip-horizontal'
 import Layers3 from 'lucide-react-native/icons/layers-3'
-import Paintbrush from 'lucide-react-native/icons/paintbrush'
 import Palette from 'lucide-react-native/icons/palette'
 import Plus from 'lucide-react-native/icons/plus'
 import Power from 'lucide-react-native/icons/power'
@@ -33,17 +30,10 @@ import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
 import Sparkles from 'lucide-react-native/icons/sparkles'
 import Sun from 'lucide-react-native/icons/sun'
 import Trash2 from 'lucide-react-native/icons/trash-2'
-import Undo2 from 'lucide-react-native/icons/undo-2'
 import { useState, useSyncExternalStore } from 'react'
-import {
-  Image,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-  useWindowDimensions,
-} from 'react-native'
+import { Image, ScrollView, View, useWindowDimensions } from 'react-native'
 import { Button, Orb, Range, Title, mint, s } from '../components/ui'
+import { Text, Pressable, LayerName } from '../locale'
 import { type Draft, useDraft } from './draft'
 import { LightPresets } from './light-presets'
 import { Targets, type Target } from './targets'
@@ -467,9 +457,9 @@ export function Layers({
                 backgroundColor: palette.white,
               }}
             />
-            <Text style={[s.text, i === index && { color: mint }]}>
+            <LayerName style={[s.text, i === index && { color: mint }]}>
               {l.name}
-            </Text>
+            </LayerName>
             <Button
               variant='icon'
               label={l.visible ? 'Hide' : 'Show'}
@@ -568,86 +558,4 @@ export function Layers({
     </View>
   )
 }
-export type BrushState = { strokes: Stroke[]; brush: number; restore: boolean }
-export function BrushTools({
-  sizes,
-  bookmark,
-  value,
-  change,
-  process,
-}: {
-  sizes: number[]
-  bookmark: (i: number) => void
-  value: BrushState
-  change: (patch: Partial<BrushState>) => void
-  process: (op: 'cut' | 'erase') => void
-}) {
-  const { restore, brush, strokes } = value
-  return (
-    <View style={s.panel}>
-      <Title text='Selection'>
-        <View style={s.row}>
-          <Button
-            variant='icon'
-            icon={Paintbrush}
-            active={!restore}
-            label='Paint'
-            onPress={() => change({ restore: false })}
-          />
-          <Button
-            variant='icon'
-            icon={Eraser}
-            active={restore}
-            label='Restore'
-            onPress={() => change({ restore: true })}
-          />
-          <Button
-            variant='icon'
-            label='Undo stroke'
-            icon={Undo2}
-            disabled={!strokes.length}
-            onPress={() => change({ strokes: strokes.slice(0, -1) })}
-          />
-        </View>
-      </Title>
-      <Range
-        label='Diameter'
-        value={brush}
-        min={0.01}
-        max={0.36}
-        update={(v) => change({ brush: v })}
-        end={(v) => change({ brush: v })}
-      />
-      <View style={[s.row, { gap: 6 }]}>
-        <Text style={[s.small, { maxWidth: 82 }]}>Hold to save</Text>
-        {sizes.map((size, i) => (
-          <Button
-            key={i}
-            style={[s.fill, { paddingHorizontal: 3 }]}
-            active={Math.abs(brush - size) < 0.0001}
-            label={Number((size * 100).toFixed(1)) + '%'}
-            onPress={() => change({ brush: size })}
-            onLongPress={() => bookmark(i)}
-          />
-        ))}
-      </View>
-      <View style={s.row}>
-        <Button
-          style={s.fill}
-          label='Extract layer'
-          icon={Scissors}
-          disabled={!strokes.length}
-          onPress={() => process('cut')}
-        />
-        <Button
-          variant='primary'
-          style={s.fill}
-          label='Erase area'
-          icon={Eraser}
-          disabled={!strokes.length}
-          onPress={() => process('erase')}
-        />
-      </View>
-    </View>
-  )
-}
+export { BrushTools } from './brush-tools'

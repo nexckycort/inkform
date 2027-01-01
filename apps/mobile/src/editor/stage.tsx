@@ -1,31 +1,40 @@
-import { clamp, editLayer, wrapProfiles, Scene, Stroke } from '@inkform/core'
+import {
+  clamp,
+  editLayer,
+  pinchTransform,
+  pressureWidth,
+  wrapProfiles,
+  Scene,
+  Stroke,
+  Layer,
+} from '@inkform/core'
 import { palette } from '@inkform/theme'
 import Maximize from 'lucide-react-native/icons/maximize'
 import Minus from 'lucide-react-native/icons/minus'
 import Plus from 'lucide-react-native/icons/plus'
 import SplitSquareHorizontal from 'lucide-react-native/icons/split-square-horizontal'
-import React, { useRef, useState } from 'react'
+import React, { useRef, useState, useEffect } from 'react'
 import {
   GestureResponderEvent,
-  Pressable,
+  DeviceEventEmitter,
+  Platform,
   StyleSheet,
-  Text,
   View,
 } from 'react-native'
-import Svg, { Circle, Defs, Pattern, Rect, Path, Mask } from 'react-native-svg'
+import Svg, { Circle, Defs, Pattern, Rect } from 'react-native-svg'
 import { InkCanvas } from '../../modules/inkform-engine/src'
 import { Button, s, mint } from '../components/ui'
+import { Text, Pressable } from '../locale'
+import { BrushPreview } from './brush-preview'
+import type { BrushState } from './brush-tools'
 import { type Draft, useDraft } from './draft'
 
-type Props = {
+type Props = BrushState & {
   scene: Scene
   original: Scene
   draft: Draft
   tool: string
   selected: number
-  strokes: Stroke[]
-  brush: number
-  restore: boolean
   setStrokes: (list: Stroke[]) => void
   move: (dx: number, dy: number) => void
   finish: () => void
@@ -45,54 +54,6 @@ const DotGrid = React.memo(() => (
     <Rect width='100%' height='100%' fill='url(#dots)' />
   </Svg>
 ))
-function Paint({ strokes, w, h }: { strokes: Stroke[]; w: number; h: number }) {
-  return (
-    <Svg
-      pointerEvents='none'
-      style={StyleSheet.absoluteFill}
-      width={w}
-      height={h}
-    >
-      <Defs>
-        <Mask
-          id='paint'
-          x={0}
-          y={0}
-          width={w}
-          height={h}
-          maskUnits='userSpaceOnUse'
-        >
-          {strokes.map((stroke, i) => {
-            const d =
-              stroke.points
-                .map(
-                  ([x = 0, y = 0], j) => (j ? 'L' : 'M') + x * w + ' ' + y * h
-                )
-                .join(' ') + ' l0.01 0'
-            return (
-              <Path
-                key={i}
-                d={d}
-                stroke={stroke.restore ? palette.black : palette.white}
-                strokeWidth={stroke.size * w}
-                fill='none'
-                strokeLinecap='round'
-                strokeLinejoin='round'
-              />
-            )
-          })}
-        </Mask>
-      </Defs>
-      <Rect
-        width={w}
-        height={h}
-        mask='url(#paint)'
-        fill={palette.selection}
-        opacity={0.64}
-      />
-    </Svg>
-  )
-}
 export default function Stage({
   scene,
   original,
@@ -102,6 +63,9 @@ export default function Stage({
   strokes,
   brush,
   restore,
+  mode,
+  color,
+  tip,
   setStrokes,
   move,
   finish,
@@ -110,6 +74,17 @@ export default function Stage({
   const [compare, show] = useState(false)
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 })
   const { zoom, x, y } = view
+  const pressure = useRef({ time: -1000, pressure: 0 })
+  useEffect(() => {
+    if (Platform.OS !== 'android' || tool !== 'brush') return undefined
+    const subscription = DeviceEventEmitter.addListener(
+      'InkStylusPressure',
+      (sample: { time: number; pressure: number }) => {
+        pressure.current = sample
+      }
+    )
+    return () => subscription.remove()
+  }, [tool])
   const gesture = useRef({
     x: 0,
     y: 0,
@@ -117,10 +92,14 @@ export default function Stage({
     startX: 0,
     startY: 0,
     distance: 0,
+    angle: 0,
+    active: undefined as Layer | undefined,
+    prior: strokes,
     multi: false,
     layer: false,
   })
   const stroke = useRef<Stroke | null>(null)
+  const [pending, previewStroke] = useState<Stroke | null>(null)
   const data = compare
     ? tool === 'wrap'
       ? editLayer(scene, selected, { wrap: wrapProfiles.Flat })
@@ -152,6 +131,9 @@ export default function Stage({
         startX: locationX,
         startY: locationY,
         distance: 0,
+        angle: 0,
+        active: undefined,
+        prior: strokes,
         multi: false,
         layer: false,
       }
@@ -162,23 +144,48 @@ export default function Stage({
       const a = touches[0]!,
         b = touches[1]!
       const d = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)
-      const mx = (a.pageX + b.pageX) / 2,
-        my = (a.pageY + b.pageY) / 2
+      const mx = (a.locationX + b.locationX) / 2 - area.width / 2 - g.x,
+        my = (a.locationY + b.locationY) / 2 - area.height / 2 - g.y
+      const radians = Math.atan2(b.pageY - a.pageY, b.pageX - a.pageX)
       if (!g.multi) {
         g.multi = true
         g.distance = Math.max(1, d)
         g.startX = mx
         g.startY = my
+        g.angle = radians
+        if (
+          (tool === 'layers' || tool === 'wrap') &&
+          scene.layers[selected]?.visible
+        )
+          g.active = (draft.read() ?? scene).layers[selected]
         if (stroke.current) {
-          setStrokes(strokes.slice(0, -1))
+          previewStroke(null)
           stroke.current = null
         }
+        return
       }
-      changeZoom(
-        (g.zoom * d) / g.distance,
-        g.x + mx - g.startX,
-        g.y + my - g.startY
-      )
+      const ratio = d / g.distance
+      if (g.active) {
+        g.layer = true
+        draft.update(
+          editLayer(
+            scene,
+            selected,
+            pinchTransform(
+              g.active,
+              w * g.zoom,
+              h * g.zoom,
+              { x: g.startX, y: g.startY },
+              { x: mx, y: my },
+              ratio,
+              radians - g.angle
+            )
+          )
+        )
+      } else {
+        const k = clamp(g.zoom * ratio, 1, 5) / g.zoom
+        changeZoom(g.zoom * k, g.x + mx - g.startX * k, g.y + my - g.startY * k)
+      }
       return
     }
     if (g.multi) return
@@ -190,12 +197,29 @@ export default function Stage({
       if (!stroke.current && (px < 0 || px > 1 || py < 0 || py > 1)) return
       const next = [clamp(px, 0, 1), clamp(py, 0, 1)]
       const prev = stroke.current
+      const sample = pressure.current
+      const force =
+        Platform.OS === 'android'
+          ? Math.abs(event.nativeEvent.timestamp - sample.time) <= 30
+            ? sample.pressure
+            : undefined
+          : event.nativeEvent.force
+      const pointWidth = pressureWidth(force)
+      const pressures =
+        pointWidth !== 1 || prev?.pressures
+          ? [
+              ...(prev?.pressures ??
+                Array<number>(prev?.points.length ?? 0).fill(1)),
+              pointWidth,
+            ]
+          : undefined
       stroke.current = {
         size: brush,
         restore,
         points: [...(prev?.points ?? []), next],
+        ...(pressures ? { pressures } : {}),
       }
-      setStrokes([...(prev ? strokes.slice(0, -1) : strokes), stroke.current])
+      previewStroke(stroke.current)
     } else if (
       (tool === 'layers' || tool === 'wrap') &&
       scene.layers[selected]?.visible
@@ -213,6 +237,10 @@ export default function Stage({
   }
   function end() {
     if (gesture.current.layer) finish()
+    if (stroke.current) {
+      setStrokes([...gesture.current.prior, stroke.current])
+      previewStroke(null)
+    }
     stroke.current = null
   }
   return (
@@ -238,8 +266,15 @@ export default function Stage({
           }}
         >
           <Preview base={data} compare={compare} store={draft} zoom={zoom} />
-          {!compare && tool === 'brush' && strokes.length > 0 && (
-            <Paint strokes={strokes} w={w} h={h} />
+          {!compare && tool === 'brush' && (pending || strokes.length > 0) && (
+            <BrushPreview
+              strokes={pending ? [...strokes, pending] : strokes}
+              mode={mode}
+              color={color}
+              tip={tip}
+              w={w}
+              h={h}
+            />
           )}
         </View>
       )}
@@ -247,9 +282,16 @@ export default function Stage({
         style={StyleSheet.absoluteFill}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => touch(e, true)}
+        onResponderStart={(e) => {
+          if (e.nativeEvent.touches.length > 1) touch(e)
+        }}
         onResponderMove={(e) => touch(e)}
         onResponderRelease={end}
-        onResponderTerminate={end}
+        onResponderTerminate={() => {
+          if (gesture.current.layer) draft.update()
+          if (stroke.current) previewStroke(null)
+          stroke.current = null
+        }}
       />
       <View
         style={{

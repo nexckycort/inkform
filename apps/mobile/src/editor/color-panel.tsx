@@ -10,9 +10,10 @@ import { palette } from '@inkform/theme'
 import Eye from 'lucide-react-native/icons/eye'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import { useRef, useState } from 'react'
-import { type GestureResponderEvent, Pressable, Text, View } from 'react-native'
+import { type GestureResponderEvent, View } from 'react-native'
 import Svg, { Circle, Path, Polyline } from 'react-native-svg'
 import { Button, Range, Title, mint, s } from '../components/ui'
+import { Text, Pressable, useLocale } from '../locale'
 import { useDraft } from './draft'
 import { type Target, Targets } from './targets'
 import type { Edits } from './tools'
@@ -39,6 +40,7 @@ type CurveProps = {
 }
 const curveY = (v: number) => 108 - v * 100
 function Curves({ grade, preview, finish, reset }: CurveProps) {
+  const { t } = useLocale()
   const [channel, select] = useState<Channel>('master')
   const [width, resize] = useState(0)
   const index = useRef(1)
@@ -66,7 +68,7 @@ function Curves({ grade, preview, finish, reset }: CurveProps) {
           s.fill,
           { height: 116, backgroundColor: palette.stage, borderRadius: 10 },
         ]}
-        accessibilityLabel={names[channel] + ' curve'}
+        accessibilityLabel={t(names[channel] + ' curve')}
         onLayout={(e) => resize(e.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => drag(e, true)}
