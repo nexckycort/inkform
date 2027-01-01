@@ -1,3 +1,4 @@
+import {setup,distribution} from "./apple-setup.mjs"
 import { apple } from './apple-client.mjs'
 import { readFileSync } from 'node:fs'
 
@@ -65,3 +66,6 @@ if (schedule) {
   await check('appPriceSchedules/' + schedule.id + '/manualPrices?limit=200', prices => console.log('Manual prices',prices.length))
   await check('appPriceSchedules/' + schedule.id + '/baseTerritory', base => console.log('Base territory', base?.id))
 }
+const infos = await apple(root+'/appInfos')
+if (infos.length !== 1 || versionString !== '0.1.0') throw Error('Expected initial release')
+await Promise.all([setup(drafts[0],infos[0]),distribution()])
