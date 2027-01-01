@@ -133,7 +133,9 @@ export function Lighting({
   const layer = scene.layers[target.selected]
   const lights = layer?.lights ?? scene.lights
   const light = lights[index]!
-  const size = Math.min(116, useWindowDimensions().width * 0.28)
+  const { width, height } = useWindowDimensions()
+  const stacked = width >= 600 && height >= width
+  const size = stacked ? 160 : Math.min(116, width * 0.28)
   const change = (next: Light[]) =>
     layer
       ? editLayer(scene, target.selected, { lights: next })
@@ -173,16 +175,18 @@ export function Lighting({
           Show the layer in Layers to edit its lighting.
         </Text>
       ) : (
-        <View style={[s.row, { gap: 13 }]}>
-          <Orb
-            size={size}
-            light={light}
-            move={(x, y) =>
-              preview(update({ x, y, power: light.power || 0.5 }))
-            }
-            end={finish}
-          />
-          <View style={[s.fill, { gap: 9 }]}>
+        <View style={[!stacked && s.row, { gap: 13 }]}>
+          <View style={stacked ? s.center : undefined}>
+            <Orb
+              size={size}
+              light={light}
+              move={(x, y) =>
+                preview(update({ x, y, power: light.power || 0.5 }))
+              }
+              end={finish}
+            />
+          </View>
+          <View style={[!stacked && s.fill, { gap: 9 }]}>
             <View style={s.row}>
               {lights.map((l, i) => (
                 <Pressable

@@ -77,7 +77,12 @@ export default function Editor({
   const close = () => show(undefined)
   const [project, setProject] = useState(studio)
   const autoSync = useAutoSync(project)
-  const [tool, choose] = useState<Tool>('light')
+  const [tool, setTool] = useState<Tool>('light')
+  const [collapsed, setCollapsed] = useState(false)
+  function choose(next: Tool) {
+    setCollapsed(false)
+    setTool(next)
+  }
   const [busy, setBusy] = useState('')
   const [exporting, showExport] = useState(false)
   const [history, showHistory] = useState(false)
@@ -95,6 +100,11 @@ export default function Editor({
   const { width, height } = useWindowDimensions()
   const landscape = width > height
   const tablet = Math.min(width, height) >= 600
+  const sidePanel = landscape || tablet
+  const panelWidth =
+    tablet && !landscape
+      ? Math.max(280, Math.min(340, width * 0.37))
+      : Math.min(400, width * 0.52)
   const base = project.entries[project.index]!.scene
   const index = Math.min(selected, base.layers.length - 1)
   const active = base.layers[index]!
@@ -371,6 +381,10 @@ export default function Editor({
       tool={tool}
       choose={(next) => {
         preview()
+        if (tablet && next === tool) {
+          setCollapsed(!collapsed)
+          return
+        }
         if (next === 'color') setGlobalLight(false)
         choose(next)
       }}
@@ -427,7 +441,7 @@ export default function Editor({
         </View>
       </View>
       <View style={[s.fill, { flexDirection: 'row' }]}>
-        <View style={[s.fill, { flexDirection: landscape ? 'row' : 'column' }]}>
+        <View style={[s.fill, { flexDirection: sidePanel ? 'row' : 'column' }]}>
           <Stage
             key={
               original.layers[0]!.file + '-' + base.width + '-' + base.height
@@ -454,14 +468,16 @@ export default function Editor({
             }
             finish={edits.finish}
           />
-          <View
-            style={
-              landscape ? { width: Math.min(400, width * 0.52) } : undefined
-            }
-          >
-            {landscape ? <ScrollView>{panels[tool]}</ScrollView> : panels[tool]}
-            {!tablet && toolbar}
-          </View>
+          {!(tablet && collapsed) && (
+            <View style={sidePanel ? { width: panelWidth } : undefined}>
+              {sidePanel ? (
+                <ScrollView key={tool}>{panels[tool]}</ScrollView>
+              ) : (
+                panels[tool]
+              )}
+              {!tablet && toolbar}
+            </View>
+          )}
         </View>
         {tablet && toolbar}
       </View>
