@@ -146,12 +146,21 @@ RCT_EXPORT_METHOD(run:(NSString *)request resolve:(RCTPromiseResolveBlock)resolv
   NSFileManager *files = NSFileManager.defaultManager;
   NSString *sample = [root stringByAppendingPathComponent:@"aurora.png"];
   NSError *error = nil;
-  if (![files fileExistsAtPath:sample]) {
-    [files createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&error];
-    NSString *source = [NSBundle.mainBundle pathForResource:@"aurora" ofType:@"png"];
-    if (!source || ![files copyItemAtPath:source toPath:sample error:&error]) {
-      reject(@"INK_SAMPLE", @"Could not load the sample illustration", error); return;
+  static BOOL sampleReady = NO;
+  if (!sampleReady) {
+    // Xcode may package PNGs with a private CgBI chunk. Repair cached copies from older builds too.
+    NSData *cached = [NSData dataWithContentsOfFile:sample options:NSDataReadingMappedIfSafe error:nil];
+    if (cached.length < 16 || memcmp((const uint8_t *)cached.bytes + 12, "IHDR", 4) != 0) {
+      [files createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&error];
+      NSString *source = [NSBundle.mainBundle pathForResource:@"aurora" ofType:@"png"];
+      UIImage *artwork = source ? [UIImage imageWithContentsOfFile:source] : nil;
+      NSData *png = artwork ? UIImagePNGRepresentation(artwork) : nil;
+      if (!png || ![png writeToFile:sample options:NSDataWritingAtomic error:&error]) {
+        reject(@"INK_SAMPLE", @"Could not prepare the sample illustration", error);
+        return;
+      }
     }
+    sampleReady = YES;
   }
   char *value = ink_command(root.UTF8String, request.UTF8String);
   NSString *result = [NSString stringWithUTF8String:value];
