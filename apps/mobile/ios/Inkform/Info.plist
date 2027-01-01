@@ -34,6 +34,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Preview your tattoo on skin. Camera frames stay on this device and are never saved.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Import a photo to edit your tattoo design.</string>
 	<key>RCTNewArchEnabled</key>

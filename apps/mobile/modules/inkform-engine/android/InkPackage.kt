@@ -97,6 +97,11 @@ internal class CanvasManager : SimpleViewManager<InkCanvas>() {
 
 class InkPackage : ReactPackage {
     @Deprecated("Compatibility with React Native module interop")
-    override fun createNativeModules(reactContext: ReactApplicationContext) = listOf<NativeModule>(InkEngine(reactContext))
-    override fun createViewManagers(reactContext: ReactApplicationContext): List<com.facebook.react.uimanager.ViewManager<*, *>> = listOf(CanvasManager())
+    override fun createNativeModules(reactContext: ReactApplicationContext) = listOf<NativeModule>(
+        InkEngine(reactContext),
+        InkOutput(reactContext),
+        InkDocuments(reactContext),
+        LiveFiles(reactContext)
+    )
+    override fun createViewManagers(reactContext: ReactApplicationContext): List<com.facebook.react.uimanager.ViewManager<*, *>> = listOf(CanvasManager(), LiveManager())
 }

@@ -21,8 +21,8 @@ export async function pick() {
   const picked = await launchImageLibrary({
     mediaType: 'photo',
     selectionLimit: 1,
-    maxWidth: 3072,
-    maxHeight: 3072,
+    maxWidth: 4096,
+    maxHeight: 4096,
     assetRepresentationMode: 'compatible',
   })
   if (picked.didCancel) return undefined
