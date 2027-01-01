@@ -34,4 +34,4 @@ Bun covers project validation, history, draft subscriptions, dependency cycles o
 
 Android release testing covered the editor on an API 37 emulator and multi-image composition on a physical Android 14 phone. The English release was also installed and opened on the emulator. Debug development encountered a Metro connectivity issue on the emulator. The standalone release includes its JavaScript bundle.
 
-The iOS production JavaScript bundle and ARM64 Rust static libraries for device and simulator were built. Both archives expose `ink_command`, `ink_draw` and `ink_free`. A full Xcode build, iOS device testing and a live AI provider remain unverified.
+The iOS production JavaScript bundle and ARM64 Rust static libraries for device and simulator were built. Both archives expose `ink_command`, `ink_draw` and `ink_free`. A macOS runner built the signed IPA with EAS. The archive contains cc.evuo.inkform version 1.0, build 1. Physical iOS testing and live model generation remain unverified.

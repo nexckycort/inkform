@@ -1,0 +1,35 @@
+# Mobile releases
+
+Inkform uses native Android and iOS projects. Both platforms use the identifier `cc.evuo.inkform`. Expo Application Services (EAS) manages signing credentials and build numbers. The runners compile React Native and Rust locally. No Expo prebuild or over-the-air updates are required.
+
+## Build and distribute
+
+Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.
+
+Enable submission to publish the same Android bundle to internal testing and production in one Play edit and to upload the iOS archive to TestFlight. Pushing a tag matching `mobile/v*` also requests both submissions. Before tagging, check the commit, both store records, release notes, countries and any pending changes in Play Console. A commit can send other pending changes for review. Google and Apple control processing and approval.
+
+For a new app, create the first release in Play Console and create the App Store Connect record before enabling submission. TestFlight upload does not submit an App Store production version.
+
+## Credentials
+
+- Use `eas credentials` in `apps/mobile` to manage the Android upload certificate, iOS distribution certificate and App Store provisioning profile. Keep local backups private. Play App Signing manages the certificate used on devices receiving Play builds.
+- Store `EXPO_TOKEN`, `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_API_KEY_P8` in GitHub Actions secrets. The Apple API key is used only in the TestFlight step.
+- Run `scripts/release/google-oidc.sh PROJECT_ID` with the owner of a dedicated Google Cloud project to set up federation. The script is specific to the original repository and owner IDs. Store its two outputs in the repository variables `PLAY_WORKLOAD_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT`.
+- In Play Console grant the service account access to Inkform only. Enable releases to testing tracks and production. A manual Android build on main verifies access by reading the internal track in a temporary edit and discarding it.
+- Keep the release job and workflow files protected. Only the isolated Play job requests a short-lived Android Publisher access token. It runs no application dependency installation or build scripts.
+
+## Local Android testing
+
+For local release signing set `INKFORM_KEYSTORE`, `INKFORM_KEY_ALIAS`, `INKFORM_STORE_PASSWORD` and `INKFORM_KEY_PASSWORD` before running Gradle. Without these variables, local APK builds use the development key. The Play bundle task rejects the development signing configuration. A locally signed APK may require a separate install from the version signed by Play. Save artwork before uninstalling an app.
+
+## Store materials
+
+English metadata lives under `apps/mobile/store`. Keep Play release notes under 500 characters per language. Render the launcher mark and feature graphic with the following commands.
+
+```sh
+mkdir -p dist/store
+rsvg-convert -w 512 -h 512 apps/mobile/assets/mark.svg -o dist/store/icon.png
+rsvg-convert apps/mobile/store/google-play/feature.svg -o dist/store/feature.png
+```
+
+The [privacy policy](https://nexckycort.github.io/inkform/privacy.html) is published from the docs folder using GitHub Pages.

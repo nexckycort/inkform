@@ -48,7 +48,7 @@ cd apps/mobile/android
 ./gradlew :app:assembleRelease
 ```
 
-Gradle runs Cargo for ARM64 and x86_64. The standalone APK is written to `app/build/outputs/apk/release/app-release.apk`. Both build types use the template debug certificate for local testing. Configure private release signing before distribution. For development, run `pnpm start` and `pnpm android` in separate terminals from the repository root.
+Gradle runs Cargo for ARM64 and x86_64. The standalone APK is written to `app/build/outputs/apk/release/app-release.apk`. Local APK builds default to a development key. See [Mobile releases](docs/releases.md) for private signing, Expo credentials and store distribution. For development, run `pnpm start` and `pnpm android` in separate terminals from the repository root.
 
 ### iOS
 
