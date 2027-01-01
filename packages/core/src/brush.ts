@@ -2,6 +2,8 @@ import type { Layer, Scene } from './index.ts'
 
 type Touch = { x: number; y: number }
 
+const limit = (v: number) => Math.min(1, Math.max(-1, v))
+
 export function pinchTransform(
   layer: Layer,
   width: number,
@@ -17,7 +19,6 @@ export function pinchTransform(
   const dy = layer.y * height - start.y
   const sn = Math.sin(radians) * ratio
   const cs = Math.cos(radians) * ratio
-  const limit = (v: number) => Math.min(1, Math.max(-1, v))
   const degrees = layer.rotation + (radians * 180) / Math.PI
   return {
     scale,

@@ -118,15 +118,18 @@ export function projectDetails(value: ProjectDetails) {
   return next
 }
 
+const clientKey = (s: string) => s.trim().toLowerCase()
+
 export function clientHistory(
   items: readonly LibraryItem[],
   value: ProjectDetails
 ) {
-  const key = (s: string) => s.trim().toLowerCase()
   return items.filter(({ details: d }) =>
     value.contact
-      ? key(d.contact) === key(value.contact)
-      : !!value.client && !d.contact && key(d.client) === key(value.client)
+      ? clientKey(d.contact) === clientKey(value.contact)
+      : !!value.client &&
+        !d.contact &&
+        clientKey(d.client) === clientKey(value.client)
   )
 }
 

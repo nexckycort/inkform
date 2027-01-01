@@ -162,6 +162,10 @@ const crop = Schema.Struct({
   height: dimension,
 })
 export const engineDecoders = {
+  pack: Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String })),
+  inspect: Schema.decodeUnknownSync(Schema.Unknown),
+  unpack: decodeStudio,
+  discard: Schema.decodeUnknownSync(Schema.Boolean),
   language: Schema.decodeUnknownSync(Schema.Boolean),
   library: libraryDecoder,
   brush: Schema.decodeUnknownSync(Schema.Struct({ file: asset })),
