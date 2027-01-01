@@ -20,6 +20,10 @@ pub struct Layer {
     #[serde(default)]
     grade: Grade,
     #[serde(default)]
+    ink: bool,
+    #[serde(default)]
+    flip: bool,
+    #[serde(default)]
     lights: Vec<Light>,
 }
 #[derive(Deserialize, Clone, PartialEq)]
@@ -38,6 +42,8 @@ pub struct Scene {
     angle: [f32; 2],
     contrast: f32,
     style: String,
+    #[serde(default)]
+    stencil: crate::stencil::Stencil,
 }
 
 #[derive(Default)]
@@ -236,8 +242,11 @@ impl Scene {
         let mut output = self.compose(root, w, h, draft)?;
         if self.lights.iter().all(|l| l.power == 0.)
             && self.contrast == 0.
-            && self.style == "original"
+            && matches!(self.style.as_str(), "original" | "transfer")
         {
+            if self.style == "transfer" {
+                self.stencil.apply(&mut output)?;
+            }
             return Ok(output);
         }
         let grays = output.pixels().map(luma).collect::<Vec<_>>();
@@ -258,6 +267,10 @@ impl Scene {
             }
             lighting.apply(p, r, self.contrast);
         });
+        drop(grays);
+        if self.style == "transfer" {
+            self.stencil.apply(&mut output)?;
+        }
         Ok(output)
     }
     fn compose(&self, root: &Path, w: u32, h: u32, draft: bool) -> Result<RgbaImage> {
@@ -277,6 +290,8 @@ impl Scene {
             let (sn, cs) = layer.rotation.to_radians().sin_cos();
             let fit = layer.scale.max(0.01) * (wf / sw).min(hf / sh);
             let identity = flat
+                && !layer.flip
+                && !layer.ink
                 && layer.scale == 1.
                 && layer.rotation == 0.
                 && layer.x == 0.
@@ -298,7 +313,8 @@ impl Scene {
                     v /= depth * (1. - 0.25 * pitch.abs());
                 }
                 let (dx, dy) = ((u - layer.x) * wf, (v - layer.y) * hf);
-                let sx = (cs * dx + sn * dy) / fit + sw * 0.5;
+                let local_x = (cs * dx + sn * dy) / fit;
+                let sx = (if layer.flip { -local_x } else { local_x }) + sw * 0.5;
                 let sy = (-sn * dx + cs * dy) / fit + sh * 0.5;
                 if sx < 0. || sy < 0. || sx >= sw || sy >= sh {
                     continue;
@@ -324,7 +340,9 @@ impl Scene {
                 }
                 let a = p[3] as f32 * opacity;
                 for i in 0..3 {
-                    dst[i] = (dst[i] as f32 * (1. - a) + p[i] as f32 * a + 0.5) as u8
+                    let base = dst[i] as f32;
+                    let ink = if layer.ink { base / 255. } else { 1. };
+                    dst[i] = (base * (1. - a) + p[i] as f32 * ink * a + 0.5) as u8
                 }
             }
         }

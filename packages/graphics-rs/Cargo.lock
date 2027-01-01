@@ -133,8 +133,10 @@ name = "inkform"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "flate2",
  "image",
  "jni",
+ "pdf-writer",
  "serde",
  "serde_json",
 ]
@@ -241,6 +243,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdf-writer"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ebae694e2aa3805ba367e04697e9b41ebe8954ef86ae32b69534f4829899f3d"
+dependencies = [
+ "bitflags",
+ "itoa",
+ "memchr",
+ "ryu",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -282,6 +296,12 @@ checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]
+
+[[package]]
+name = "ryu"
+version = "1.0.24"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0b8895c1ea5a2cc23198273983716ed391a85079b6e38dc29fcbe4a9e4afe94"
 
 [[package]]
 name = "same-file"

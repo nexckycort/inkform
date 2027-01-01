@@ -1,3 +1,5 @@
+import { stencilPresets, type Stencil } from './stencil.ts'
+export { stencilPresets, type Stencil } from './stencil.ts'
 import {
   defaultLights,
   neutralGrade,
@@ -23,6 +25,8 @@ export type Layer = {
   y: number
   scale: number
   rotation: number
+  ink: boolean
+  flip: boolean
   grade: Grade
   lights: Light[]
 }
@@ -35,10 +39,11 @@ export type Scene = {
   angle: number[]
   contrast: number
   style: string
+  stencil: Stencil
 }
 export type Stroke = { points: number[][]; size: number; restore: boolean }
 export type Entry = { title: string; scene: Scene }
-export type Studio = { version: 2; entries: Entry[]; index: number }
+export type Studio = { version: 3; entries: Entry[]; index: number }
 export const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(v, b))
 export const layer = (file: string, name = 'Original'): Layer => ({
@@ -50,6 +55,8 @@ export const layer = (file: string, name = 'Original'): Layer => ({
   y: 0,
   scale: 1,
   rotation: 0,
+  ink: false,
+  flip: false,
   grade: neutralGrade(),
   lights: defaultLights(),
 })
@@ -61,11 +68,12 @@ export function scene(image: ImageFile): Scene {
     angle: [0, 0],
     contrast: 0,
     style: 'original',
+    stencil: { ...stencilPresets.Fine },
     lights: defaultLights(),
   }
 }
 export const initial = (image: ImageFile): Studio => ({
-  version: 2,
+  version: 3,
   index: 0,
   entries: [{ title: 'Original', scene: scene(image) }],
 })
@@ -88,7 +96,7 @@ export function commit(state: Studio, next: Scene, title: string): Studio {
     { title, scene: next },
   ]
   if (entries.length > 60) entries.splice(1, 1)
-  return { version: 2, entries, index: entries.length - 1 }
+  return { version: 3, entries, index: entries.length - 1 }
 }
 export function replace<T>(arr: T[], i: number, delta: Partial<T>) {
   return arr.map((it, j) => (j === i ? { ...it, ...delta } : it))
@@ -135,4 +143,26 @@ export function aimLight(
     power: lamp.power || 0.8,
   })
   return selected ? editLayer(base, target, { lights }) : { ...base, lights }
+}
+
+export function tryOn(photo: ImageFile, design: ImageFile): Scene {
+  return {
+    ...scene(photo),
+    layers: [
+      layer(photo.file, 'Photo'),
+      {
+        ...layer(design.file, 'Design'),
+        ink: true,
+        opacity: 0.82,
+        scale: 0.55,
+      },
+    ],
+  }
+}
+export type PrintOptions = {
+  crop?: { x: number; y: number; width: number; height: number }
+  axis: 'width' | 'height'
+  paper: 'A4' | 'Letter'
+  millimeters: number
+  mirror: boolean
 }

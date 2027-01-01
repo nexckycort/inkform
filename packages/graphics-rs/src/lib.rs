@@ -1,6 +1,8 @@
 mod bridge;
 mod color;
+mod print;
 mod render;
+mod stencil;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use render::Scene;
 use serde::Deserialize;
@@ -173,6 +175,15 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     }
     let scene: Scene = serde_json::from_value(req["scene"].clone())?;
     let (w, h) = scene.dimensions(3072)?;
+    if op == "layout" {
+        return Ok(serde_json::to_value(print::plan(&req["print"], w, h)?)?);
+    }
+    if op == "export" && req.get("print").is_some() {
+        let plan = print::plan(&req["print"], w, h)?;
+        let path = root.join(format!("Inkform-{}.pdf", id()));
+        plan.write(&path, &scene.render(root, w, h, false)?)?;
+        return Ok(json!({"path":path}));
+    }
     let mut img = scene.render(root, w, h, false)?;
     match op {
         "export" => {
@@ -180,6 +191,8 @@ fn command(root: &Path, request: &str) -> Result<Value> {
             img.save(&path)?;
             Ok(json!({"path":path}))
         }
+        "bounds" => print::bounds(&img),
+        "snapshot" => Ok(json!({"file":store(root,&img)?,"width":w,"height":h})),
         "split" => {
             let mut output = vec![];
             for (name, part) in split(&img) {

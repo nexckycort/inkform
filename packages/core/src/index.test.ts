@@ -9,6 +9,7 @@ import {
   flatten,
   replace,
   sample,
+  tryOn,
 } from './index.ts'
 test('a gesture adds one entry, duplicate updates add none', () => {
   const state = sample()
@@ -40,7 +41,7 @@ test('branching from original drops redo and bounded history keeps original', ()
 test('project schema accepts saved projects and rejects corrupt or newer versions', () => {
   const current = sample()
   expect(decodeStudio(JSON.parse(JSON.stringify(current)))).toEqual(current)
-  expect(() => decodeStudio({ ...current, version: 3 })).toThrow('Update')
+  expect(() => decodeStudio({ ...current, version: 4 })).toThrow('Update')
   expect(() => decodeStudio({ ...current, index: 87 })).toThrow()
   expect(() => decodeStudio({})).toThrow()
 })
@@ -116,4 +117,47 @@ test('aiming a light preserves framing, the other lamp and all other targets', (
     aimLight(editLayer(base, 0, { visible: false }), 0, 0, 1, 0).layers[0]!
       .lights
   ).toBe(base.layers[0]!.lights)
+})
+
+test('v2 history retains its legacy stencil and migrates to independent controls', () => {
+  const old = JSON.parse(JSON.stringify(sample()))
+  old.version = 2
+  for (const { scene } of old.entries) {
+    delete scene.stencil
+    delete scene.layers[0].ink
+    delete scene.layers[0].flip
+  }
+  old.entries[1].scene.style = 'stencil'
+  const state = decodeStudio(old)
+  const base = state.entries[1]!.scene
+  expect(base.style).toBe('stencil')
+  expect(base.layers[0]).toMatchObject({ ink: false, flip: false })
+  const next = commit(
+    state,
+    {
+      ...editLayer(base, 0, { ink: true, flip: true }),
+      style: 'transfer',
+      stencil: { detail: 0.42, weight: 0.4, shade: 0.7 },
+    },
+    'Stencil'
+  )
+  expect(decodeStudio(JSON.parse(JSON.stringify(next)))).toEqual(next)
+  expect(next.entries[1]!.scene).toEqual(base)
+  expect(() => decodeStudio({ ...old, version: 3 })).toThrow()
+  const broken = JSON.parse(JSON.stringify(next))
+  broken.entries[2].scene.stencil.detail = 1.1
+  expect(() => decodeStudio(broken)).toThrow()
+})
+
+test('photo placement keeps the editable design available one step back', () => {
+  const state = sample()
+  const photo = { file: '1001.png', width: 900, height: 1200 }
+  const design = { file: '1002.png', width: 800, height: 400 }
+  const next = commit(state, tryOn(photo, design), 'Try on photo')
+  expect(next.entries[next.index - 1]).toBe(state.entries[state.index])
+  const preview = next.entries[next.index]!.scene
+  expect(preview.width).toBe(photo.width)
+  expect(preview.layers[0]).toMatchObject({ file: photo.file, ink: false })
+  expect(preview.layers[1]).toMatchObject({ file: design.file, ink: true })
+  expect(decodeStudio(next)).toEqual(next)
 })

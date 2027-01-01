@@ -233,3 +233,150 @@ fn opposite_lights_swap_highlights_and_shadows_without_moving_edges() -> Result<
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn placement_preserves_skin_under_white_and_transparent_ink() -> Result<()> {
+    let dir = std::env::temp_dir().join(id());
+    fs::create_dir_all(&dir)?;
+    let skin = Rgba([200, 140, 100, 255]);
+    let name = store(&dir, &RgbaImage::from_pixel(4, 1, skin))?;
+    let ink = store(
+        &dir,
+        &RgbaImage::from_fn(4, 1, |x, _| {
+            Rgba([[255; 4], [0, 0, 0, 255], [0, 0, 0, 0], [128, 255, 0, 255]][x as usize])
+        }),
+    )?;
+    let mut state = scene(&name, 4, 1);
+    let mut top = state["layers"][0].clone();
+    top["file"] = json!(ink);
+    top["ink"] = json!(true);
+    top["flip"] = json!(true);
+    top["opacity"] = json!(0.5);
+    state["layers"].as_array_mut().unwrap().push(top);
+    let snapshot = command(&dir, &json!({"op":"snapshot","scene":state}).to_string())?;
+    let output = image::open(dir.join(snapshot["file"].as_str().unwrap()))?.to_rgba8();
+    assert_eq!(output[(0, 0)].0, [150, 140, 50, 255]);
+    assert_eq!(output[(1, 0)], skin);
+    assert_eq!(output[(2, 0)].0, [100, 70, 50, 255]);
+    assert_eq!(output[(3, 0)], skin);
+    let scene: Scene = serde_json::from_value(state)?;
+    assert_eq!(scene.render(&dir, 4, 1, true)?, output);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn transfer_separates_contours_weight_and_shading() -> Result<()> {
+    let art = RgbaImage::from_fn(48, 48, |x, _| {
+        let y = match x {
+            0..=6 => 255,
+            7..=16 => 224,
+            17..=28 => 255,
+            _ => 20,
+        };
+        Rgba([y, y, y, 255])
+    });
+    let render = |detail, weight, shade| -> Result<RgbaImage> {
+        let mut result = art.clone();
+        let settings: stencil::Stencil =
+            serde_json::from_value(json!({"detail":detail,"weight":weight,"shade":shade}))?;
+        settings.apply(&mut result)?;
+        Ok(result)
+    };
+    let fine = render(1., 0., 0.)?;
+    let bold = render(0., 1., 0.)?;
+    let dots = render(1., 0., 0.8)?;
+    assert_eq!(fine[(7, 0)][0], 0);
+    assert_eq!(bold[(7, 0)][0], 255);
+    assert_eq!(fine[(29, 0)][0], 0);
+    assert_eq!(fine[(30, 0)][0], 255);
+    assert_eq!(bold[(30, 0)][0], 0);
+    assert_eq!(dots[(1, 1)].0, [255; 4]);
+    assert_eq!(fine[(40, 1)][0], 255);
+    assert_eq!(dots[(40, 1)][0], 0);
+    assert!(render(1.1, 0., 0.).is_err());
+    Ok(())
+}
+
+#[test]
+fn print_planning_and_mirrored_pdf_share_sheet_geometry() -> Result<()> {
+    let dir = std::env::temp_dir().join(id());
+    let spec = json!({"axis":"width","paper":"A4","millimeters":350,"mirror":true});
+    let mut request = json!({"op":"layout","scene":scene("1.png",100,150),"print":spec});
+    let grid = command(&dir, &request.to_string())?;
+    assert_eq!(grid["cols"], 2);
+    assert_eq!(grid["rows"], 2);
+    assert_eq!(grid["stepX"], 178.0);
+    assert_eq!(grid["stepY"], 265.0);
+    assert_eq!(grid["height"], 525.0);
+    fs::create_dir_all(&dir)?;
+    request["scene"]["layers"][0]["file"] = json!(store(
+        &dir,
+        &RgbaImage::from_pixel(100, 150, Rgba([1, 2, 3, 255]))
+    )?);
+    request["op"] = json!("export");
+    let export = command(&dir, &request.to_string())?;
+    let bytes = fs::read(export["path"].as_str().unwrap())?;
+    let pdf = String::from_utf8_lossy(&bytes);
+    assert!(pdf.starts_with("%PDF-"));
+    assert_eq!(pdf.matches("/Art Do").count(), 4);
+    assert_eq!(pdf.matches("/Subtype /Image").count(), 1);
+    assert_eq!(pdf.matches("-350 0 0 525").count(), 4);
+    assert_eq!(pdf.matches("50 mm").count(), 4);
+    assert!(pdf.contains("Row 2 of 2    Column 2 of 2"));
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn print_limits_orientation_and_exact_paper_edges() -> Result<()> {
+    let mut spec = json!({"axis":"height","paper":"Letter","millimeters":127,"mirror":false});
+    let plan = serde_json::to_value(print::plan(&spec, 1000, 500)?)?;
+    assert_eq!(plan["width"], 254.);
+    assert_eq!(plan["ppi"], 100);
+    assert_eq!(plan["cols"], 1);
+    assert_eq!(plan["rows"], 1);
+    assert!((plan["paperWidth"].as_f64().unwrap() - 279.4).abs() < 0.001);
+    spec["paper"] = json!("A4");
+    spec["millimeters"] = json!(273);
+    let plan = serde_json::to_value(print::plan(&spec, 186, 273)?)?;
+    assert_eq!(plan["cols"], 1);
+    assert_eq!(plan["rows"], 1);
+    for invalid in [0, 9, 1500, 1501] {
+        spec["millimeters"] = json!(invalid);
+        assert!(print::plan(&spec, 100, 100).is_err());
+    }
+    Ok(())
+}
+#[test]
+fn trim_uses_ink_dimensions_and_does_not_change_the_canvas() -> Result<()> {
+    let dir = std::env::temp_dir().join(id());
+    fs::create_dir_all(&dir)?;
+    let mut img = RgbaImage::from_pixel(200, 300, Rgba([255; 4]));
+    assert!(print::bounds(&img).is_err());
+    for y in 50..250 {
+        for x in 30..130 {
+            img[(x, y)] = Rgba([0, 0, 0, 255]);
+        }
+    }
+    let file = store(&dir, &img)?;
+    let state = scene(&file, 200, 300);
+    let crop = command(&dir, &json!({"op":"bounds","scene":state}).to_string())?;
+    assert_eq!(crop, json!({"x":30,"y":50,"width":100,"height":200}));
+    let mut spec =
+        json!({"axis":"width","paper":"A4","millimeters":120,"mirror":false,"crop":crop});
+    let plan = serde_json::to_value(print::plan(&spec, 200, 300)?)?;
+    assert_eq!(plan["height"], 240.);
+    let export = command(
+        &dir,
+        &json!({"op":"export","scene":state,"print":spec}).to_string(),
+    )?;
+    let bytes = fs::read(export["path"].as_str().unwrap())?;
+    let pdf = String::from_utf8_lossy(&bytes);
+    assert!(pdf.contains("/Width 100") && pdf.contains("/Height 200"));
+    assert_eq!(image::open(dir.join(file))?.to_rgba8(), img);
+    spec["crop"]["x"] = json!(101);
+    assert!(print::plan(&spec, 200, 300).is_err());
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

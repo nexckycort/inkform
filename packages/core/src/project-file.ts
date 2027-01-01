@@ -1,6 +1,7 @@
 import * as Schema from 'effect/Schema'
 import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
 import type { Studio } from './index.ts'
+import { stencilPresets } from './stencil.ts'
 const unit = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
 const coordinate = Schema.Number.check(
   Schema.isBetween({ minimum: -1, maximum: 1 })
@@ -24,6 +25,8 @@ const layer = Schema.Struct({
   y: coordinate,
   scale: Schema.Number.check(Schema.isBetween({ minimum: 0.1, maximum: 4 })),
   rotation: Schema.Number,
+  ink: Schema.optionalKey(Schema.Boolean),
+  flip: Schema.optionalKey(Schema.Boolean),
   lights: Schema.optionalKey(lights),
   grade: Schema.optionalKey(gradeSchema),
 })
@@ -34,11 +37,20 @@ const scene = Schema.Struct({
   lights,
   angle: Schema.Tuple([coordinate, coordinate]),
   contrast: coordinate,
-  style: Schema.Literals(['original', 'noir', 'graphite', 'stencil']),
+  style: Schema.Literals([
+    'original',
+    'noir',
+    'graphite',
+    'stencil',
+    'transfer',
+  ]),
+  stencil: Schema.optionalKey(
+    Schema.Struct({ detail: unit, weight: unit, shade: unit })
+  ),
 })
-export const PROJECT_VERSION = 2
+export const PROJECT_VERSION = 3
 const studio = Schema.Struct({
-  version: Schema.Literals([1, PROJECT_VERSION]),
+  version: Schema.Literals([1, 2, PROJECT_VERSION]),
   index: Schema.Int,
   entries: Schema.Array(Schema.Struct({ title: Schema.String, scene })).check(
     Schema.isBetweenLength(1, 60)
@@ -59,28 +71,48 @@ export function decodeStudio(value: unknown): Studio {
   return {
     ...project,
     version: PROJECT_VERSION,
-    entries: project.entries.map((entry) => ({
-      title: entry.title,
-      scene: {
-        ...entry.scene,
-        angle: [...entry.scene.angle],
-        layers: entry.scene.layers.map((item) => {
-          if (project.version === 1)
-            return { ...item, lights: defaultLights(), grade: neutralGrade() }
-          if (!item.grade || !item.lights)
-            throw new Error('Missing layer adjustments')
-          return {
-            ...item,
-            grade: item.grade,
-            lights: item.lights.map((l) => ({ ...l, color: [...l.color] })),
-          }
-        }),
-        lights: entry.scene.lights.map((it) => ({
-          ...it,
-          color: [...it.color],
-        })),
-      },
-    })),
+    entries: project.entries.map((entry) => {
+      if (project.version === 3 && !entry.scene.stencil)
+        throw new Error('Missing stencil settings')
+      return {
+        title: entry.title,
+        scene: {
+          ...entry.scene,
+          angle: [...entry.scene.angle],
+          stencil: { ...(entry.scene.stencil ?? stencilPresets.Fine) },
+          layers: entry.scene.layers.map((item) => {
+            if (
+              project.version === 3 &&
+              (item.ink === undefined || item.flip === undefined)
+            )
+              throw new Error('Missing layer placement')
+            const placement = {
+              ink: item.ink ?? false,
+              flip: item.flip ?? false,
+            }
+            if (project.version === 1)
+              return {
+                ...item,
+                ...placement,
+                lights: defaultLights(),
+                grade: neutralGrade(),
+              }
+            if (!item.grade || !item.lights)
+              throw new Error('Missing layer adjustments')
+            return {
+              ...item,
+              ...placement,
+              grade: item.grade,
+              lights: item.lights.map((l) => ({ ...l, color: [...l.color] })),
+            }
+          }),
+          lights: entry.scene.lights.map((it) => ({
+            ...it,
+            color: [...it.color],
+          })),
+        },
+      }
+    }),
   }
 }
 
@@ -96,13 +128,36 @@ const decodeParts = Schema.decodeUnknownSync(
     Schema.Struct({ file: layer.fields.file, name: Schema.String })
   ).check(Schema.isBetweenLength(1, 3))
 )
+const crop = Schema.Struct({
+  x: Schema.Int,
+  y: Schema.Int,
+  width: dimension,
+  height: dimension,
+})
 export const engineDecoders = {
+  bounds: Schema.decodeUnknownSync(crop),
   open: Schema.decodeUnknownSync(
     Schema.Struct({ root: Schema.String, data: Schema.Unknown })
   ),
   save: Schema.decodeUnknownSync(Schema.Boolean),
   import: decodeImage,
   variant: decodeImage,
+  snapshot: decodeImage,
+  layout: Schema.decodeUnknownSync(
+    Schema.Struct({
+      width: Schema.Number,
+      height: Schema.Number,
+      cols: Schema.Int,
+      rows: Schema.Int,
+      ppi: Schema.Int,
+      crop,
+      stepX: Schema.Number,
+      stepY: Schema.Number,
+      paperWidth: Schema.Number,
+      paperHeight: Schema.Number,
+      mirror: Schema.Boolean,
+    })
+  ),
   export: Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String })),
   split: decodeParts,
   cut: decodeParts,
