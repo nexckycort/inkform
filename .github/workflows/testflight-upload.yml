@@ -1,0 +1,40 @@
+name: Upload existing IPA to TestFlight
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: Successful Mobile release run ID from main
+        required: true
+        type: string
+permissions:
+  actions: read
+  contents: read
+jobs:
+  upload:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release and download signed IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run-id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          number=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -er '
+            select(.path == ".github/workflows/mobile-release.yml" and
+                   .head_branch == "main" and .event == "workflow_dispatch" and
+                   .conclusion == "success") | .run_number')
+          gh run download "$RUN_ID" --name "inkform-$number-ipa" --dir "$RUNNER_TEMP"
+          python3 scripts/release/verify-ios-sdk.py "$RUNNER_TEMP/inkform.ipa"
+      - name: Select Xcode 27.2
+        run: bash scripts/release/select-xcode.sh
+      - name: Submit to TestFlight
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: bash scripts/release/testflight.sh
