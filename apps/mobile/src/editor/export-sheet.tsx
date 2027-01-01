@@ -12,96 +12,12 @@ import {
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { InkCanvas, run } from '../../modules/inkform-engine/src'
-import { Button, mint, s, Title } from '../components/ui'
+import { run } from '../../modules/inkform-engine/src'
+import { Button, s, Title } from '../components/ui'
 import { Text, TextInput, Alert, useLocale } from '../locale'
+import { Proof } from './proof'
 
 type Plan = ReturnType<typeof engineDecoders.layout>
-function Proof({ scene, plan }: { scene: Scene; plan?: Plan }) {
-  const crop = plan?.crop ?? {
-    x: 0,
-    y: 0,
-    width: scene.width,
-    height: scene.height,
-  }
-  const ratio = Math.min(
-    250 / crop.width,
-    144 / crop.height,
-    1800 / Math.max(scene.width, scene.height)
-  )
-  const frame = useMemo(() => {
-    const f = Math.min(1, 540 / Math.max(scene.width, scene.height))
-    return JSON.stringify({
-      scene,
-      w: Math.max(1, Math.round(scene.width * f)),
-      h: Math.max(1, Math.round(scene.height * f)),
-      draft: false,
-    })
-  }, [scene])
-  const width = crop.width * ratio
-  const height = crop.height * ratio
-  return (
-    <View
-      style={[
-        s.center,
-        { backgroundColor: palette.stage, borderRadius: 12, padding: 10 },
-      ]}
-    >
-      <View style={{ width, height }}>
-        <View
-          style={{
-            width,
-            height,
-            overflow: 'hidden',
-            transform: [{ scaleX: plan?.mirror ? -1 : 1 }],
-          }}
-        >
-          <InkCanvas
-            frameData={frame}
-            style={{
-              position: 'absolute',
-              left: -crop.x * ratio,
-              top: -crop.y * ratio,
-              width: scene.width * ratio,
-              height: scene.height * ratio,
-            }}
-          />
-        </View>
-        {plan &&
-          Array.from({ length: plan.cols - 1 }, (_, i) => (
-            <View
-              key={'x' + i}
-              style={{
-                position: 'absolute',
-                height,
-                width: 1,
-                backgroundColor: mint,
-                left:
-                  width *
-                  (0.5 + ((i + 1 - plan.cols / 2) * plan.stepX) / plan.width),
-              }}
-            />
-          ))}
-        {plan &&
-          Array.from({ length: plan.rows - 1 }, (_, i) => (
-            <View
-              key={'y' + i}
-              style={{
-                position: 'absolute',
-                width,
-                height: 1,
-                backgroundColor: mint,
-                top:
-                  height *
-                  (0.5 + ((i + 1 - plan.rows / 2) * plan.stepY) / plan.height),
-              }}
-            />
-          ))}
-      </View>
-    </View>
-  )
-}
-
 type Props = {
   scene: Scene
   close: () => void
@@ -273,7 +189,12 @@ export function ExportSheet({ scene, close, share }: Props) {
                 onPress={() => setFormat('svg')}
               />
             </View>
-            <Proof scene={scene} plan={plan} />
+            <Proof
+              key={crop ? 'trimmed' : 'full'}
+              scene={scene}
+              plan={plan}
+              unit={unit}
+            />
             {sized ? (
               <>
                 {pdf ? (

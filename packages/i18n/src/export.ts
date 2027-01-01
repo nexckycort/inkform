@@ -1,4 +1,8 @@
 export const output = {
+  'Tap two points to measure': 'Toca dos puntos para medir',
+  'Tap the second point': 'Toca el segundo punto',
+  'Tap to start again': 'Toca para volver a medir',
+  Distance: 'Distancia',
   'Keep both SVG dimensions within 150 cm.':
     'Limita el ancho y el alto del SVG a 150 cm.',
   'Export design': 'Exportar diseño',
