@@ -9,7 +9,7 @@ Tattoo editor for iOS and Android. Prioritize canvas responsiveness on mid-range
 - `packages/core` owns immutable scenes, operations, Effect Schema validation and history. Keep it independent of React and platform libraries.
 - `packages/theme` contains interface colors and spacing. `packages/i18n` contains dictionaries. Import workspace packages by name.
 - `packages/graphics-rs` prepares and composites pixels off the main thread. Previews can use downsampled copies. Always export from project sources.
-- `apps/gateway` is optional. Keep provider secrets on the server. Send an image only when the user explicitly requests generation.
+- Process artwork locally. Use platform services for explicit share, print and project transfer actions.
 
 ## Editing and performance
 

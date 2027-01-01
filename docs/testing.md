@@ -11,7 +11,7 @@ pnpm test:rust
 cargo fmt --manifest-path packages/graphics-rs/Cargo.toml --check
 ```
 
-Bun covers project validation, history, draft subscriptions, dependency cycles on both platforms and gateway behavior with a simulated provider. Rust tests cover composition, brush masks, perspective, lighting cache invalidation, persistence and PNG output.
+Bun covers project validation, history, draft subscriptions, offline enlargement sizes and dependency cycles on both platforms. Rust tests cover composition, brush masks, perspective, lighting cache invalidation, persistence and PNG output.
 
 ## Device walkthrough
 
@@ -21,7 +21,7 @@ Bun covers project validation, history, draft subscriptions, dependency cycles o
 4. In Angle, swap Left and Right and drag the sphere and canvas. Check that highlights and shadows change sides while the artwork stays fixed. Repeat on a single layer, then apply a stencil. Reopen the app and inspect history.
 5. Split by tone. Paint a selection, restore part of it, extract a layer and move it. Verify that pixels outside the selection are preserved.
 6. Export the composition. Confirm the share sheet appears and cancel without sending. Save a local copy to check its dimensions when available.
-7. Check gallery cancellation. For the optional gateway use a private test account and explicit generation.
+7. Check gallery cancellation. Choose Studio → Upscale on a layered 1024 × 1536 design. Cancel and confirm the canvas is unchanged. Repeat and accept. Expect one 2048 × 3072 layer. Undo to recover the editable layers. Verify the release APK omits the Internet permission.
 
 ## Layer adjustments
 
@@ -43,7 +43,7 @@ Bun covers project validation, history, draft subscriptions, dependency cycles o
 
 Android release testing covered the editor on an API 37 emulator and multi-image composition on a physical Android 14 phone. The English release was also installed and opened on the emulator. Debug development encountered a Metro connectivity issue on the emulator. The standalone release includes its JavaScript bundle.
 
-The iOS production JavaScript bundle and ARM64 Rust static libraries for device and simulator were built. Both archives expose `ink_command`, `ink_draw` and `ink_free`. A macOS runner built the signed IPA with EAS. The archive contains cc.evuo.inkform version 1.0, build 1. Physical iOS testing and live model generation remain unverified.
+The iOS production JavaScript bundle and ARM64 Rust static libraries for device and simulator were built. Both archives expose `ink_command`, `ink_draw` and `ink_free`. A macOS runner built the signed IPA with EAS. The archive contains cc.evuo.inkform version 1.0, build 1. Physical iOS testing remains unverified.
 
 The January 2027 stencil update was checked in a release build on the Android API 37 emulator. The walkthrough covered portrait conversion, gallery placement, mirroring, duplication, undo, brush shortcut replacement, trimming, inch conversion and the system PDF share sheet. Opening export from Brush originally exposed its slider through the print controls. The native modal isolates touch input and the retest changed the measured artwork dimensions while leaving Brush untouched.
 
@@ -63,11 +63,11 @@ Rust tests exercise seven synthetic contours with known angles, both bend direct
 
 The Android release walkthrough used an API 37 emulator and an existing version 4 photo composition. It retained both layers, restored Spanish on restart, saved and reopened a named library version, moved a mesh pin and undid the move. During camera startup the Android image decoder initially divided by zero. After initializing the sampling factor to one, the camera opened, reported a lost anchor on a featureless surface and allowed manual placement. Closing returned to the editor.
 
-A second pass inserted lettering, changed its typeface, saved a revision through Android's folder picker and reopened it with all three layers. The 203 dpi thermal option opened the system print dialog with a one-page A4 PDF. The job was canceled before printing. In a 12 cm square preview, two taps half a width apart measured 6 cm. Mirroring preserved the reading and switching to inches displayed 2.36 in. The [project transfer](portable.md), [live camera](live.md), [library](library.md), [lettering](output.md), [stencil](stencil-print.md) and [AI](ai.md) guides list the operating limits and follow-up checks.
+A second pass inserted lettering, changed its typeface, saved a revision through Android's folder picker and reopened it with all three layers. The 203 dpi thermal option opened the system print dialog with a one-page A4 PDF. The job was canceled before printing. In a 12 cm square preview, two taps half a width apart measured 6 cm. Mirroring preserved the reading and switching to inches displayed 2.36 in. The [project transfer](portable.md), [live camera](live.md), [library](library.md), [lettering](output.md) and [stencil](stencil-print.md) guides list the operating limits and follow-up checks.
 
 On the emulator, removing the background affected the photo layer and undo removed its mask. A drawing appeared as a new history entry. The Rust transfer test interrupts a file at nine offsets, checks the receiving journal and directory after each failure and then recovers the complete file with its hidden lettering and mask.
 
-Repeat on physical Android and iOS hardware with a pressure-sensitive pen. Check transfer in both directions through a shared provider, including simultaneous revisions and unavailable files. Compare tracking under motion and occlusion. Verify real thermal output, obtain permission for any client photo sent to a live provider and test generation separately from the simulated provider suite.
+Repeat on physical Android and iOS hardware with a pressure-sensitive pen. Check transfer in both directions through a shared provider, including simultaneous revisions and unavailable files. Compare tracking under motion and occlusion. Verify real thermal output.
 
 ## Product acceptance targets
 

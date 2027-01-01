@@ -12,6 +12,10 @@ Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve imag
 
 ## Studio
 
+All editing runs on your device. No account, credits or server setup is required. Sharing, printing and transferring projects use the system destinations you choose.
+
+- **Upscale** shows the target resolution before you confirm. It sharpens the visible composition and enlarges it up to 2×, with a maximum long edge of 4096 pixels. This combines visible layers into one image. Undo restores the original layers. Interpolation cannot recover missing detail.
+
 - Open **Studio → Projects & clients** to save a version, duplicate a design, organize flash, add an appointment or prepare a quote. The [library guide](docs/library.md) covers local approvals and client history.
 - Save or open a portable project with all its source images, masks, editable lettering and undo steps. **Sync folder** lets two devices exchange revisions using a folder that both can access. Each transfer requires a user action. See [project files](docs/portable.md).
 - **Add lettering** places text on a transparent layer. Select that layer and choose **Edit lettering** to change the font or words. See [native output](docs/output.md).
@@ -97,12 +101,6 @@ pnpm ios
 
 Xcode runs `scripts/ios-rust.sh` and links the static library. To install on an iPhone, open `apps/mobile/ios/Inkform.xcworkspace` and select a signing team.
 
-## Optional AI editing
-
-The editor works offline. To enable remote variations, copy `apps/gateway/.env.example` to `apps/gateway/.env` and set a private access token, provider key, HTTPS editing endpoint and one to four comma-separated model names. Run `pnpm --filter @inkform/gateway start`. The gateway listens on loopback port 3030 by default. For mobile access, place it behind a private HTTPS reverse proxy with usage limits.
-
-Read the [gateway contract, setup and input disclosure](docs/ai.md). Connect in **AI**, select one or more models, review the listed inputs and choose **Generate**. Reference creation, blending, masked editing, expansion, style changes, enhancement and cover-up concepts send different inputs. Each selected model may incur a charge. The access code stays out of project files. Offline enlargement uses interpolation and sharpening.
-
 ## Repository layout
 
 | Directory | Responsibility |
@@ -112,6 +110,5 @@ Read the [gateway contract, setup and input disclosure](docs/ai.md). Connect in 
 | `packages/graphics-rs` | Composition, masks, project storage and PNG export |
 | `packages/core` | Scene model, Effect schemas, history and operations |
 | `packages/theme` and `packages/i18n` | Interface tokens and language resources |
-| `apps/gateway` | Optional private image editing gateway |
 
 The workspace follows Trimo's pnpm layout, per-package lockfiles, Bun tests, Git hooks and local skills. Product-specific video skills are reference material. See the [attribution](docs/trimo-license.txt), [architecture decision](docs/adr/0001-shared-renderer.md), [test guide](docs/testing.md), [performance measurements](docs/performance.md) and [sample artwork prompt](apps/mobile/assets/illustration.md).

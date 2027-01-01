@@ -397,3 +397,28 @@ fn transparent_export_preserves_alpha_and_masks_before_flattening() -> Result<()
     fs::remove_dir_all(root)?;
     Ok(())
 }
+
+#[test]
+fn upscale_uses_local_artwork_and_leaves_the_source_unchanged() -> Result<()> {
+    let dir = std::env::temp_dir().join(id());
+    fs::create_dir_all(&dir)?;
+    let original = RgbaImage::from_pixel(32, 24, Rgba([21, 65, 98, 255]));
+    let name = store(&dir, &original)?;
+    for (w, h, expected) in [(32, 24, (64, 48)), (3, 3072, (4, 4096))] {
+        let request = json!({"op":"upscale","scene":scene(&name,w,h)});
+        let result = command(&dir, &request.to_string())?;
+        assert_eq!(result["width"], expected.0);
+        assert_eq!(result["height"], expected.1);
+        let path = dir.join(result["file"].as_str().unwrap());
+        let resized = image::open(path)?.into_rgba8();
+        assert_eq!(resized.dimensions(), expected);
+        if w == 32 {
+            assert_eq!(resized[(32, 24)], original[(16, 12)]);
+        }
+    }
+    let request = json!({"op":"upscale","scene":scene(&name,4096,4)});
+    assert!(command(&dir, &request.to_string()).is_err());
+    assert_eq!(image::open(dir.join(name))?.into_rgba8(), original);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

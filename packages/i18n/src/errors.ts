@@ -14,18 +14,8 @@ export const errors = {
   'Missing layer adjustments': 'Faltan los ajustes de la capa',
   'Invalid image size or more than 32 megapixels.':
     'El tamaño de la imagen no es válido o supera los 32 megapíxeles.',
-  'Missing reference': 'Falta la referencia',
-  'Paint an area in Brush before generating.':
-    'Pinta una zona con el pincel antes de generar.',
-  'Unknown image edit': 'Edición de imagen desconocida',
-  'Missing temporary input': 'Falta el archivo temporal',
-  'Missing generated image': 'Falta la imagen generada',
-  'Result too large': 'El resultado es demasiado grande',
-  'Mask does not match the source':
-    'La máscara no coincide con la imagen de origen',
   'Canvas already at maximum resolution.':
     'El lienzo ya tiene la resolución máxima.',
-  'Unknown image command': 'Comando de imagen desconocido',
   'Invalid anatomical wrap': 'El ajuste anatómico no es válido',
   'Invalid stencil settings': 'Los ajustes de plantilla no son válidos',
   'Invalid image name': 'El nombre de la imagen no es válido',

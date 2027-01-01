@@ -185,15 +185,7 @@ export const engineDecoders = {
   language: Schema.decodeUnknownSync(Schema.Boolean),
   library: libraryDecoder,
   brush: Schema.decodeUnknownSync(Schema.Struct({ file: asset })),
-  aiPrepare: Schema.decodeUnknownSync(
-    Schema.Struct({
-      image: Schema.String,
-      mask: Schema.optionalKey(Schema.String),
-    })
-  ),
-  aiResult: decodeImage,
-  aiDiscard: Schema.decodeUnknownSync(Schema.Boolean),
-  aiUpscale: decodeImage,
+  upscale: decodeImage,
   fitWrap: Schema.decodeUnknownSync(
     Schema.Struct({
       x: coordinate,
@@ -217,7 +209,6 @@ export const engineDecoders = {
   ),
   save: Schema.decodeUnknownSync(Schema.Boolean),
   import: decodeImage,
-  variant: decodeImage,
   snapshot: decodeImage,
   layout: Schema.decodeUnknownSync(
     Schema.Struct({

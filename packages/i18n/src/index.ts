@@ -1,4 +1,3 @@
-import { ai, modes } from './ai.ts'
 import { editor } from './editor.ts'
 import { errors } from './errors.ts'
 import { output } from './export.ts'
@@ -9,7 +8,6 @@ export const spanish = {
   ...editor,
   ...tools,
   ...output,
-  ...ai,
   ...errors,
   ...library,
 }
@@ -53,12 +51,6 @@ export function layerName(locale: Locale, name: string) {
   if (generatedNames.has(name)) return known(name) ?? name
   const match = /^(Image|Copy) (\d+)$/.exec(name)
   if (match) return known(match[1]!) + ' ' + match[2]
-  const index = name.indexOf(' · ')
-  if (index > 0) {
-    const action = name.slice(0, index)
-    if (action === 'AI' || Object.prototype.hasOwnProperty.call(modes, action))
-      return known(action) + name.slice(index)
-  }
   return name
 }
 
@@ -108,7 +100,6 @@ export const en = {
   angle: 'Angle',
   brush: 'Brush',
   style: 'Style',
-  ai: 'AI',
   lighting: 'Lighting',
   intensity: 'Intensity',
   import: 'Import',
@@ -128,7 +119,6 @@ export const es = {
   angle: editor.Angle,
   brush: editor.Brush,
   style: editor.Style,
-  ai: editor.AI,
   lighting: editor.Lighting,
   intensity: editor.Intensity,
   import: editor.Import,

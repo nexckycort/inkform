@@ -35,7 +35,7 @@ These are advertised capabilities. The right column records implementation statu
 | [Stencil Ink](https://apps.apple.com/es/app/stencil-ink/id6755662589) | Live camera placement | Still photos and [single-point motion tracking](live.md) with manual scale and rotation |
 | [Trueline](https://apps.apple.com/es/app/plantilla-tatuaje-trueline/id6844987205) | Dotwork and printed line width | Dotwork and approximate millimeter targets rounded to source pixels |
 | [Stenlume](https://play.google.com/store/apps/details?hl=es_MX&id=com.revjelly.stenlume) | Compare three sizes on one page | Three sizes on a [proof sheet](stencil-print.md) |
-| [Inkd AI](https://www.inkdai.com/edit) | Edit selected regions | Local masks and extraction, optional [generative edits](ai.md) with protected pixels |
+| [Inkd AI](https://www.inkdai.com/edit) | Edit selected regions | Local masks, brush correction and extraction |
 | [TattooStencilHub](https://tattoostencilhub.com/) | Personal artwork and skin previews | Gallery imports, local placement, texture and a visual fading effect. Results cannot predict healing |
 | [TatuaIA](https://tatuaia.app/en/) | Placement and lettering | Imported artwork and [editable text in six system fonts](output.md) |
 | [Carbon Stencil](https://carbonstencil.com/) | Body wrapping | Per-layer curvature, mesh, sleeve and joint settings with automatic contour fitting |

@@ -42,7 +42,6 @@ import { cleanBrush } from './brush-tools'
 import { ColorPanel } from './color-panel'
 import { createDraft } from './draft'
 import { ExportSheet } from './export-sheet'
-import { Generate } from './generate'
 import { Lettering } from './lettering'
 import { Library } from './library'
 import { LivePreview } from './live'
@@ -172,6 +171,19 @@ export default function Editor({
     if (action === 'library' || action === 'lettering' || action === 'sync')
       return show(action)
     close()
+    if (action === 'upscale') {
+      void task('Enlarging locally…', async () => {
+        const image = await run('upscale', { scene: base })
+        apply(
+          flatten({ ...base, width: image.width, height: image.height }, [
+            { file: image.file, name: 'Upscaled' },
+          ]),
+          'Local upscale'
+        )
+        select(0)
+      })
+      return
+    }
     void task('Preparing project', async () => {
       if (action === 'save') return saveFile(project)
       if (action === 'add') {
@@ -328,14 +340,6 @@ export default function Editor({
         process={process}
       />
     ),
-    ai: (
-      <Generate
-        strokes={brush.mode === 'Select' ? brush.strokes : []}
-        scene={base}
-        root={root}
-        apply={apply}
-      />
-    ),
   }
   return (
     <>
@@ -488,11 +492,7 @@ export default function Editor({
         />
       )}
       {sheet === 'menu' && (
-        <StudioMenu
-          full={base.layers.length >= 12}
-          close={close}
-          perform={perform}
-        />
+        <StudioMenu scene={base} close={close} perform={perform} />
       )}
       {sheet === 'sync' && (
         <SyncSheet project={project} load={load} close={close} />

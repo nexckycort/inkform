@@ -27,7 +27,6 @@ import Power from 'lucide-react-native/icons/power'
 import Scan from 'lucide-react-native/icons/scan'
 import Scissors from 'lucide-react-native/icons/scissors'
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
-import Sparkles from 'lucide-react-native/icons/sparkles'
 import Sun from 'lucide-react-native/icons/sun'
 import Trash2 from 'lucide-react-native/icons/trash-2'
 import { useState, useSyncExternalStore } from 'react'
@@ -53,7 +52,6 @@ export const tools = [
   { id: 'angle', icon: Box },
   { id: 'brush', icon: Brush },
   { id: 'style', icon: SlidersHorizontal },
-  { id: 'ai', icon: Sparkles },
 ] as const
 export type Tool = (typeof tools)[number]['id']
 export function Toolbar({

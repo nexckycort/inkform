@@ -59,12 +59,16 @@ test('only known templates and generated history labels are localized', () => {
     expect(t(value)).toBe(value)
 })
 
-test('layer display and accessibility preserve custom names and model identifiers', () => {
+test('layer display and accessibility preserve custom names and legacy labels', () => {
   const model = 'Color · Layer 2'
   expect(layerName('es', 'Edit design · ' + model)).toBe(
-    spanish['Edit design'] + ' · ' + model
+    'Edit design · ' + model
   )
-  expect(translate('es', 'AI · ' + model)).toBe(es.ai + ' · ' + model)
+  expect(translate('es', 'AI · ' + model)).toBe('AI · ' + model)
+  expect(layerName('es', 'Lettering')).toBe('Texto')
+  expect(translate('es', 'Upscale · {size} px', { size: '128 × 144' })).toBe(
+    'Ampliar · 128 × 144 px'
+  )
   expect(layerName('es', 'History')).toBe('History')
   expect(layerName('es', 'Copy 3')).toBe(spanish.Copy + ' 3')
   expect(layerName('en', 'Image 3')).toBe('Image 3')

@@ -1,6 +1,6 @@
 # Portable projects and device sync
 
-Choose **Studio → Save project file** to create an editable `.inkform` document. The document includes all images and masks used by any undo or redo step. Hidden and erased content can be recovered. Use a flattened export to show only the visible artwork. Portable files contain no access code, linked folder, client record or approval. Text, photographs and layer names may themselves contain personal information. Files are unencrypted.
+Choose **Studio → Save project file** to create an editable `.inkform` document. The document includes all images and masks used by any undo or redo step. Hidden and erased content can be recovered. Use a flattened export to show only the visible artwork. Portable files contain no linked folder, client record or approval. Text, photographs and layer names may themselves contain personal information. Files are unencrypted.
 
 ## Work on two devices
 

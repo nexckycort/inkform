@@ -10,6 +10,8 @@ import {
   replace,
   sample,
   tryOn,
+  upscaleSize,
+  engineDecoders,
 } from './index.ts'
 test('a gesture adds one entry, duplicate updates add none', () => {
   const state = sample()
@@ -244,4 +246,24 @@ test('editable lettering persists with the rasterized source in saved designs', 
       )
     )
   ).toThrow()
+})
+
+test('local enlargement keeps aspect ratio and stops at the long edge limit', () => {
+  expect(upscaleSize({ width: 64, height: 72 })).toBe('128 × 144')
+  expect(upscaleSize({ width: 3000, height: 1500 })).toBe('4096 × 2048')
+  expect(upscaleSize({ width: 1, height: 4096 })).toBeUndefined()
+  expect(
+    engineDecoders.upscale({ file: '123.png', width: 4096, height: 2048 }).width
+  ).toBe(4096)
+  expect(() =>
+    engineDecoders.upscale({ file: '123.png', width: 4097, height: 2048 })
+  ).toThrow()
+})
+
+test('previously saved artwork and history labels open without remote tools', () => {
+  const project = sample()
+  const label = 'Edit design · example'
+  project.entries[1]!.title = label
+  project.entries[1]!.scene.layers[0]!.name = label
+  expect(decodeStudio(JSON.parse(JSON.stringify(project)))).toEqual(project)
 })

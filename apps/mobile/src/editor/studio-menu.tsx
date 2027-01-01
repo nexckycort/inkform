@@ -1,6 +1,13 @@
-import { decodeStudio, emptyDetails, type Studio } from '@inkform/core'
+import {
+  decodeStudio,
+  emptyDetails,
+  upscaleSize,
+  type Scene,
+  type Studio,
+} from '@inkform/core'
 import { languageNames } from '@inkform/i18n'
 import { palette } from '@inkform/theme'
+import Expand from 'lucide-react-native/icons/expand'
 import FolderOpen from 'lucide-react-native/icons/folder-open'
 import FolderSync from 'lucide-react-native/icons/folder-sync'
 import ImagePlus from 'lucide-react-native/icons/image-plus'
@@ -63,16 +70,18 @@ export type StudioAction =
   | 'open'
   | 'save'
   | 'sync'
+  | 'upscale'
 export function StudioMenu({
   close,
   perform,
-  full,
+  scene,
 }: {
   close: () => void
   perform: (action: StudioAction) => void
-  full: boolean
+  scene: Scene
 }) {
-  const { locale, setLocale } = useLocale()
+  const { locale, setLocale, t } = useLocale()
+  const size = upscaleSize(scene)
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       close()
@@ -85,6 +94,11 @@ export function StudioMenu({
     ['gallery', 'New from gallery', ImagePlus],
     ['add', 'Add photo', Layers],
     ['lettering', 'Add lettering', Type],
+    [
+      'upscale',
+      size ? t('Upscale · {size} px', { size }) : 'At maximum resolution',
+      Expand,
+    ],
     ['sync', 'Sync folder', FolderSync],
     ['open', 'Open project file', FolderOpen],
     ['save', 'Save project file', Save],
@@ -121,7 +135,9 @@ export function StudioMenu({
         <ScrollView contentContainerStyle={{ gap: 4 }}>
           {rows.map(([action, label, Icon]) => {
             const disabled =
-              full && (action === 'lettering' || action === 'add')
+              (scene.layers.length >= 12 &&
+                (action === 'lettering' || action === 'add')) ||
+              (action === 'upscale' && !size)
             return (
               <Pressable
                 key={action}
@@ -140,7 +156,16 @@ export function StudioMenu({
                   },
                 ]}
                 onPress={() => {
-                  if (action === 'save') {
+                  if (action === 'upscale') {
+                    Alert.alert(
+                      'Upscale',
+                      'Resize and sharpen visible layers into one image. Undo restores the layers.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Upscale', onPress: () => perform(action) },
+                      ]
+                    )
+                  } else if (action === 'save') {
                     Alert.alert(
                       'Project backup',
                       'The project includes every image and undo step. Only share it with people you trust.',

@@ -1,4 +1,3 @@
-mod ai;
 mod bridge;
 mod color;
 mod fit;
@@ -110,7 +109,6 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     match op {
         "pack" | "unpack" | "inspect" | "discard" => return portable::command(root, &req),
         "library" => return library::command(root, &req),
-        "aiPrepare" | "aiResult" | "aiDiscard" | "aiUpscale" => return ai::command(root, &req),
         "open" => {
             fs::create_dir_all(root)?;
             let data = if journal.exists() {
@@ -137,23 +135,24 @@ fn command(root: &Path, request: &str) -> Result<Value> {
             fs::rename(tmp, journal)?;
             return Ok(json!(true));
         }
-        "variant" => {
-            use base64::{engine::general_purpose::STANDARD, Engine};
-            let content = req["image"].as_str().ok_or("Missing generated image")?;
-            if content.len() > 24 * 1024 * 1024 {
-                return Err("Result too large".into());
-            }
-            let bytes = STANDARD.decode(content)?;
-            let decoder = ImageReader::new(std::io::Cursor::new(bytes))
-                .with_guessed_format()?
-                .into_decoder()?;
-            return decode(root, decoder);
-        }
         "import" => return import(root, req["path"].as_str().ok_or("Missing path")?),
         _ => (),
     }
     let scene: Scene = serde_json::from_value(req["scene"].clone())?;
     let (w, h) = scene.dimensions(4096)?;
+    if op == "upscale" {
+        use image::imageops::{resize, unsharpen, FilterType};
+        let edge = w.max(h);
+        if edge == 4096 {
+            return Err("Canvas already at maximum resolution.".into());
+        }
+        let scale = 2.0_f64.min(4096. / edge as f64);
+        let side = |n: u32| (n as f64 * scale).round() as u32;
+        let (width, height) = (side(w), side(h));
+        let sharp = unsharpen(&scene.render(root, w, h, false)?, 0.8, 6);
+        let image = resize(&sharp, width, height, FilterType::Lanczos3);
+        return Ok(json!({"file":store(root,&image)?,"width":width,"height":height}));
+    }
     if op == "brush" {
         return render::brush::command(root, &scene, &req);
     }

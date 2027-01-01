@@ -9,4 +9,4 @@ Change exposure, temperature, tint, saturation, contrast and hue. Fine-tune shad
 Prepare a stencil
 Erase or restore details with a brush, isolate part of a layer, and preview a monochrome stencil. Revisit an earlier edit in history and export the result as a PNG.
 
-The editor works on your device without an account. Optional AI editing requires a compatible server and access token that you provide.
+Edit and enlarge your designs offline without an account. Save versions on your device and export a transparent PNG, an SVG or a print-ready PDF.

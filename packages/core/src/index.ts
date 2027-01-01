@@ -124,6 +124,16 @@ export function editLayer(
   return { ...base, layers: replace(base.layers, index, patch) }
 }
 
+export function upscaleSize({
+  width,
+  height,
+}: Pick<Scene, 'width' | 'height'>) {
+  const edge = Math.max(width, height)
+  if (edge >= 4096) return undefined
+  const scale = Math.min(2, 4096 / edge)
+  return Math.round(width * scale) + ' × ' + Math.round(height * scale)
+}
+
 export function flatten(
   s: Scene,
   files: readonly Pick<Layer, 'name' | 'file'>[]
