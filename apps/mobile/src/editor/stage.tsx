@@ -1,4 +1,4 @@
-import { clamp, Scene, Stroke } from '@inkform/core'
+import { clamp, editLayer, wrapProfiles, Scene, Stroke } from '@inkform/core'
 import { palette } from '@inkform/theme'
 import Maximize from 'lucide-react-native/icons/maximize'
 import Minus from 'lucide-react-native/icons/minus'
@@ -121,7 +121,11 @@ export default function Stage({
     layer: false,
   })
   const stroke = useRef<Stroke | null>(null)
-  const data = compare ? original : scene
+  const data = compare
+    ? tool === 'wrap'
+      ? editLayer(scene, selected, { wrap: wrapProfiles.Flat })
+      : original
+    : scene
   const scale = Math.max(
     0,
     Math.min((area.width - 44) / data.width, (area.height - 42) / data.height)
@@ -192,7 +196,10 @@ export default function Stage({
         points: [...(prev?.points ?? []), next],
       }
       setStrokes([...(prev ? strokes.slice(0, -1) : strokes), stroke.current])
-    } else if (tool === 'layers' && scene.layers[selected]?.visible) {
+    } else if (
+      (tool === 'layers' || tool === 'wrap') &&
+      scene.layers[selected]?.visible
+    ) {
       if (!start) {
         g.layer = true
         move(dx / (w * zoom), dy / (h * zoom))
@@ -283,7 +290,9 @@ export default function Stage({
         )}
       </View>
       <Pressable
-        accessibilityLabel='Hold to compare'
+        accessibilityLabel={
+          tool === 'wrap' ? 'Hold to compare flat design' : 'Hold to compare'
+        }
         onPressIn={() => show(true)}
         onPressOut={() => show(false)}
         style={[
@@ -296,7 +305,9 @@ export default function Stage({
           size={17}
           color={compare ? mint : palette.white}
         />
-        {compare && <Text style={s.text}>Original</Text>}
+        {compare && (
+          <Text style={s.text}>{tool === 'wrap' ? 'Flat' : 'Original'}</Text>
+        )}
       </Pressable>
     </View>
   )

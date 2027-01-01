@@ -1,5 +1,6 @@
 import {
   tryOn,
+  editLayer,
   type PrintOptions,
   aimLight,
   clamp,
@@ -50,6 +51,7 @@ import {
   Tool,
   Toolbar,
 } from './tools'
+import { WrapPanel } from './wrap-panel'
 
 const fail = (e: unknown) =>
   Alert.alert('Inkform', e instanceof Error ? e.message : String(e))
@@ -107,7 +109,7 @@ export default function Editor({
       if (next)
         apply(
           next,
-          tool === 'layers'
+          tool === 'layers' || tool === 'wrap'
             ? 'Move layer'
             : tool === 'angle'
               ? 'Light angle · ' +
@@ -207,6 +209,13 @@ export default function Editor({
       const design = await run('snapshot', { scene: base })
       apply(tryOn(photo, design), 'Try on photo')
       select(1)
+      choose('wrap')
+    })
+  }
+  function fitWrap() {
+    void task('Fitting to photo', async () => {
+      const fit = await run('fitWrap', { scene: base, index })
+      apply(editLayer(base, index, fit), 'Auto fit to photo')
     })
   }
   function share(print?: PrintOptions) {
@@ -242,6 +251,16 @@ export default function Editor({
         root={root}
         selected={index}
         selectLayer={select}
+      />
+    ),
+    wrap: (
+      <WrapPanel
+        {...edits}
+        selected={index}
+        root={root}
+        selectLayer={select}
+        fit={fitWrap}
+        tryPhoto={tryPhoto}
       />
     ),
     angle: <Angle {...controls} />,
@@ -332,7 +351,7 @@ export default function Editor({
           setStrokes={(strokes) => paint((p) => ({ ...p, strokes }))}
           move={(x, y) =>
             preview(
-              tool === 'layers'
+              tool === 'layers' || tool === 'wrap'
                 ? {
                     ...base,
                     layers: replace(base.layers, index, {

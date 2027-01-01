@@ -17,6 +17,7 @@ import ArrowUp from 'lucide-react-native/icons/arrow-up'
 import Box from 'lucide-react-native/icons/box'
 import Brush from 'lucide-react-native/icons/brush'
 import Copy from 'lucide-react-native/icons/copy'
+import Cylinder from 'lucide-react-native/icons/cylinder'
 import Eraser from 'lucide-react-native/icons/eraser'
 import Eye from 'lucide-react-native/icons/eye'
 import EyeOff from 'lucide-react-native/icons/eye-off'
@@ -33,7 +34,7 @@ import Sparkles from 'lucide-react-native/icons/sparkles'
 import Sun from 'lucide-react-native/icons/sun'
 import Trash2 from 'lucide-react-native/icons/trash-2'
 import Undo2 from 'lucide-react-native/icons/undo-2'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import {
   Image,
   Pressable,
@@ -58,6 +59,7 @@ export const tools = [
   { id: 'light', icon: Sun },
   { id: 'color', icon: Palette },
   { id: 'layers', icon: Layers3 },
+  { id: 'wrap', icon: Cylinder },
   { id: 'angle', icon: Box },
   { id: 'brush', icon: Brush },
   { id: 'style', icon: SlidersHorizontal },
@@ -102,7 +104,11 @@ export function Toolbar({
             ]}
           >
             <Icon size={22} color={color} strokeWidth={1.9} />
-            <Text style={{ color, fontSize: 11, fontWeight: '600' }}>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ color, fontSize: 11, fontWeight: '600' }}
+            >
               {en[id]}
             </Text>
           </Pressable>
@@ -372,21 +378,24 @@ export function Layers({
   tryPhoto,
   split,
 }: LayerProps) {
-  const scene = useDraft(draft) ?? base
   const [param, setParam] = useState<
     'scale' | 'rotation' | 'opacity' | 'x' | 'y'
   >('scale')
-  const layers = scene.layers
+  const layers = base.layers
   const current = layers[index]!
+  const value = useSyncExternalStore(
+    draft.subscribe,
+    () => draft.read()?.layers[index]?.[param] ?? current[param]
+  )
   const change = (patch: Partial<Layer>) => ({
-    ...scene,
+    ...base,
     layers: replace(layers, index, patch),
   })
   const reorder = (next: number) => {
     const list = layers.slice()
     list.splice(index, 1)
     list.splice(next, 0, current)
-    apply({ ...scene, layers: list }, 'Layer order')
+    apply({ ...base, layers: list }, 'Layer order')
     select(next)
   }
   return (
@@ -415,7 +424,7 @@ export function Layers({
             onPress={() => {
               select(0)
               apply(
-                { ...scene, layers: layers.filter((_, i) => i !== index) },
+                { ...base, layers: layers.filter((_, i) => i !== index) },
                 'Delete layer'
               )
             }}
@@ -468,7 +477,7 @@ export function Layers({
               onPress={() =>
                 apply(
                   {
-                    ...scene,
+                    ...base,
                     layers: replace(layers, i, { visible: !l.visible }),
                   },
                   'Visibility'
@@ -526,7 +535,7 @@ export function Layers({
               ...current,
               name: 'Copy ' + (layers.length + 1),
             })
-            apply({ ...scene, layers: list }, 'Duplicate layer')
+            apply({ ...base, layers: list }, 'Duplicate layer')
             select(index + 1)
           }}
         />
@@ -540,7 +549,7 @@ export function Layers({
               ? 'Vertical'
               : 'Drag layer'
         }
-        value={current[param]}
+        value={value}
         min={
           param === 'scale'
             ? 0.1
@@ -550,7 +559,7 @@ export function Layers({
                 ? 0
                 : -1
         }
-        max={param === 'scale' ? 3 : param === 'rotation' ? 180 : 1}
+        max={param === 'scale' ? 4 : param === 'rotation' ? 180 : 1}
         factor={param === 'rotation' ? 1 : 100}
         unit={param === 'rotation' ? '°' : '%'}
         update={(v) => preview(change({ [param]: v }))}

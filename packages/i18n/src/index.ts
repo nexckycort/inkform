@@ -2,6 +2,7 @@ export const en = {
   light: 'Light',
   color: 'Color',
   layers: 'Layers',
+  wrap: 'Wrap',
   angle: 'Angle',
   brush: 'Brush',
   style: 'Style',
