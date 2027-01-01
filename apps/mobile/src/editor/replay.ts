@@ -5,7 +5,7 @@ export function replayFrames(project: Studio) {
     .slice(0, project.index + 1)
     .map((entry) => entry.scene)
   const references = new Set(
-    frames.flatMap((scene) =>
+    project.entries.flatMap(({ scene }) =>
       scene.layers.filter((layer) => layer.reference).map((layer) => layer.file)
     )
   )

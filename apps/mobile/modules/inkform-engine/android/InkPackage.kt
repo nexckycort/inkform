@@ -28,6 +28,15 @@ internal class InkEngine(private val context: ReactApplicationContext) :
     override fun getName() = "InkEngine"
 
     @ReactMethod
+    fun exportVideo(request: String, promise: Promise) {
+        Engine.commands.execute {
+            try {
+                promise.resolve(writeVideo(context, JSONObject(request)))
+            } catch (e: Exception) { promise.reject("INK_VIDEO", e) }
+        }
+    }
+
+    @ReactMethod
     fun run(request: String, promise: Promise) {
         Engine.commands.execute {
             try {

@@ -1,3 +1,4 @@
+#import <AVFoundation/AVFoundation.h>
 #import <React/RCTConstants.h>
 #import <React/RCTBridgeModule.h>
 #import <React/RCTViewManager.h>
@@ -12,6 +13,83 @@ static NSString *StudioRoot(void) {
   return [dir stringByAppendingPathComponent:@"studio"];
 }
 
+static NSInteger VideoNumber(id value) {
+  return [value isKindOfClass:NSNumber.class] ? [value integerValue] : -1;
+}
+
+static BOOL AppendStill(AVAssetWriterInputPixelBufferAdaptor *adapter, NSDictionary *frame,
+                        NSInteger width, NSInteger height, NSMutableData *rgba, CMTime time) {
+  NSInteger w = VideoNumber(frame[@"w"]), h = VideoNumber(frame[@"h"]);
+  if (w < 1 || h < 1 || w > width || h > height) return NO;
+  NSData *json = [NSJSONSerialization dataWithJSONObject:frame options:0 error:NULL];
+  NSString *request = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+  if (!request || !ink_draw(StudioRoot().UTF8String, request.UTF8String, rgba.mutableBytes, w*h*4)) return NO;
+
+  CVPixelBufferRef buffer = NULL;
+  CVPixelBufferPoolRef pool = adapter.pixelBufferPool;
+  if (!pool || CVPixelBufferPoolCreatePixelBuffer(NULL, pool, &buffer) != kCVReturnSuccess) return NO;
+  BOOL ok = NO;
+  if (CVPixelBufferLockBaseAddress(buffer, 0) == kCVReturnSuccess) {
+    size_t stride = CVPixelBufferGetBytesPerRow(buffer);
+    uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
+    memset(base, 255, stride * height);
+    const uint8_t *src = rgba.bytes;
+    for (NSInteger y = 0; y < h; ++y) {
+      uint8_t *dst = base + (y + (height-h)/2) * stride + (width-w)/2 * 4;
+      for (NSInteger x = 0; x < w; ++x, src += 4, dst += 4) {
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+      }
+    }
+    CVPixelBufferUnlockBaseAddress(buffer, 0);
+    ok = [adapter appendPixelBuffer:buffer withPresentationTime:time];
+  }
+  CVPixelBufferRelease(buffer);
+  return ok;
+}
+
+static BOOL WriteStills(AVAssetWriter *writer, NSArray *frames, NSInteger width,
+                        NSInteger height, NSInteger end) {
+  NSDictionary *settings = @{AVVideoCodecKey: AVVideoCodecTypeH264,
+                             AVVideoWidthKey: @(width), AVVideoHeightKey: @(height),
+                             AVVideoCompressionPropertiesKey: @{AVVideoAverageBitRateKey: @2500000,
+                                                                AVVideoAllowFrameReorderingKey: @NO}};
+  AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo
+                                                               outputSettings:settings];
+  NSDictionary *attributes = @{(id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+                               (id)kCVPixelBufferWidthKey: @(width), (id)kCVPixelBufferHeightKey: @(height)};
+  AVAssetWriterInputPixelBufferAdaptor *adapter =
+      [AVAssetWriterInputPixelBufferAdaptor assetWriterInputPixelBufferAdaptorWithAssetWriterInput:input
+                                                                      sourcePixelBufferAttributes:attributes];
+  if (![writer canAddInput:input]) return NO;
+  [writer addInput:input];
+  if (![writer startWriting]) return NO;
+  [writer startSessionAtSourceTime:kCMTimeZero];
+  NSMutableData *rgba = [NSMutableData dataWithLength:width*height*4];
+  NSInteger previous = -1;
+  for (NSUInteger i = 0; i <= frames.count; ++i) {
+    @autoreleasepool {
+      // Anchor the final hold even when the encoder infers duration from the preceding still.
+      BOOL tail = i == frames.count;
+      NSDictionary *frame = tail ? frames.lastObject : frames[i];
+      if (![frame isKindOfClass:NSDictionary.class]) return NO;
+      NSInteger ms = tail ? end - 50 : VideoNumber(frame[@"timeMs"]);
+      if (ms <= previous || ms >= end) return NO;
+      previous = ms;
+      NSInteger retries = 1000;
+      while (!input.readyForMoreMediaData) {
+        if (writer.status != AVAssetWriterStatusWriting || --retries == 0) return NO;
+        [NSThread sleepForTimeInterval:0.01];
+      }
+      if (!AppendStill(adapter, frame, width, height, rgba, CMTimeMake(ms, 1000))) return NO;
+    }
+  }
+  [writer endSessionAtSourceTime:CMTimeMake(end, 1000)];
+  [input markAsFinished];
+  return YES;
+}
+
 @interface InkEngine : NSObject <RCTBridgeModule>
 @end
 @implementation InkEngine
@@ -22,6 +100,38 @@ RCT_EXPORT_MODULE(InkEngine)
   static dispatch_once_t once;
   dispatch_once(&once, ^{queue = dispatch_queue_create("cc.evuo.inkform.commands", DISPATCH_QUEUE_SERIAL);});
   return queue;
+}
+RCT_EXPORT_METHOD(exportVideo:(NSString *)request resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  NSError *error = nil;
+  NSData *data = [request dataUsingEncoding:NSUTF8StringEncoding];
+  NSDictionary *plan = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
+  if (![plan isKindOfClass:NSDictionary.class]) plan = nil;
+  NSArray *frames = plan[@"frames"];
+  NSInteger width = VideoNumber(plan[@"width"]), height = VideoNumber(plan[@"height"]);
+  NSInteger end = VideoNumber(plan[@"endMs"]);
+  if (![frames isKindOfClass:NSArray.class] || frames.count < 2 || frames.count > 60 ||
+      width < 128 || width > 720 || height < 128 || height > 720 ||
+      width % 16 || height % 16 || end < 1 || end > 23000) {
+    reject(@"INK_VIDEO", @"Invalid time-lapse", error);
+    return;
+  }
+  NSString *name = [NSString stringWithFormat:@"Inkform-timelapse-%@.mp4", NSUUID.UUID.UUIDString];
+  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+  AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeMPEG4 error:&error];
+  if (!writer || !WriteStills(writer, frames, width, height, end)) {
+    if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
+    [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+    reject(@"INK_VIDEO", @"Could not render time-lapse", error ?: writer.error);
+    return;
+  }
+  [writer finishWritingWithCompletionHandler:^{
+    if (writer.status == AVAssetWriterStatusCompleted) {
+      resolve(url.path);
+    } else {
+      [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
+      reject(@"INK_VIDEO", @"Could not save time-lapse", writer.error);
+    }
+  }];
 }
 RCT_EXPORT_METHOD(run:(NSString *)request resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
   NSString *root = StudioRoot();

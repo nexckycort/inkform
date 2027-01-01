@@ -1,7 +1,7 @@
 import type { Studio } from '@inkform/core'
 import { useEffect, useMemo, useState } from 'react'
 import { View, useWindowDimensions } from 'react-native'
-import { InkCanvas, run } from '../../modules/inkform-engine/src'
+import { exportVideo, InkCanvas, run } from '../../modules/inkform-engine/src'
 import { Button, s } from '../components/ui'
 import { Alert, Text } from '../locale'
 import { replayFrames } from './replay'
@@ -27,30 +27,31 @@ export function Timelapse({ project, close, task }: Props) {
   }, [step, project.index])
   if (project.index === 0) return null
 
-  function share() {
+  function share(format: 'mp4' | 'png') {
+    const video = format === 'mp4'
+    close()
+    void task('Exporting time-lapse', async () => {
+      const { path } = video
+        ? await exportVideo(frames)
+        : await run('timelapse', { frames })
+      const { default: Share } = await import('react-native-share')
+      await Share.open({
+        url: 'file://' + path,
+        type: video ? 'video/mp4' : 'image/png',
+        failOnCancel: false,
+      })
+    })
+  }
+
+  function chooseFormat() {
     setStep(undefined)
     Alert.alert(
       'Export time-lapse',
-      'The animated PNG includes the original and all retained steps through your selection. Check earlier steps for private photos before sharing.',
+      'Includes the original and all retained steps through your selection. Check earlier steps for private photos before sharing.',
       [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Export',
-          onPress: () => {
-            close()
-            void task('Exporting time-lapse', async () => {
-              const { path } = await run('timelapse', {
-                frames,
-              })
-              const { default: Share } = await import('react-native-share')
-              await Share.open({
-                url: 'file://' + path,
-                type: 'image/png',
-                failOnCancel: false,
-              })
-            })
-          },
-        },
+        { text: 'Animated PNG', onPress: () => share('png') },
+        { text: 'MP4 video', onPress: () => share('mp4') },
       ]
     )
   }
@@ -89,7 +90,11 @@ export function Timelapse({ project, close, task }: Props) {
           label={scene ? 'Stop replay' : 'Replay edits'}
           onPress={() => setStep(scene ? undefined : 0)}
         />
-        <Button style={s.fill} label='Export time-lapse' onPress={share} />
+        <Button
+          style={s.fill}
+          label='Export time-lapse'
+          onPress={chooseFormat}
+        />
       </View>
     </>
   )

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { commit, initial } from '@inkform/core'
+import { videoPlan } from '../../modules/inkform-engine/src/timelapse'
 import { replayFrames } from './replay'
 
 test('replay follows the saved editing branch without changing undo or redo', () => {
@@ -37,4 +38,35 @@ test('marking a photo as a reference hides it in earlier frames too', () => {
     [design],
   ])
   expect(original.layers).toEqual([photo])
+})
+
+test('undoing a reference flag keeps the photo out of shared history', () => {
+  const start = initial({ width: 200, height: 300, file: 'photo.png' })
+  const scene = start.entries[0].scene
+  const edited = commit(start, { ...scene, contrast: 0.2 }, 'Edit')
+  const saved = commit(
+    edited,
+    {
+      ...scene,
+      layers: [{ ...scene.layers[0], reference: true }],
+    },
+    'Reference'
+  )
+  expect(
+    replayFrames({ ...saved, index: 1 }).map((frame) => frame.layers)
+  ).toEqual([[], []])
+})
+
+test('video fits each step without stretching and holds the last edit', () => {
+  const scene = initial({ width: 301, height: 400, file: 'ink.png' }).entries[0]
+    .scene
+  const plan = videoPlan([{ ...scene, width: 800 }, scene])
+  expect([plan.width, plan.height]).toEqual([544, 720])
+  expect(plan.frames.map(({ w, h, timeMs }) => [w, h, timeMs])).toEqual([
+    [544, 272, 0],
+    [542, 720, 350],
+  ])
+  expect(plan.endMs).toBe(1850)
+  expect(() => videoPlan([scene])).toThrow()
+  expect(() => videoPlan(Array(61).fill(scene))).toThrow()
 })
