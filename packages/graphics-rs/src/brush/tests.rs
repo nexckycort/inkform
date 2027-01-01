@@ -1,0 +1,152 @@
+use super::*;
+use std::fs;
+
+fn scene(file: &str) -> Scene {
+    serde_json::from_value(json!({
+        "width":100,"height":100,"angle":[0,0],"style":"original","contrast":0,"lights":[],
+        "layers":[{"file":file,"x":0,"y":0,"scale":1,"rotation":0,"opacity":1,"visible":true}]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn mask_stays_on_original_after_rotation_and_reveal() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let original = RgbaImage::from_pixel(100, 100, Rgba([0, 0, 0, 255]));
+    let mut base = scene(&store(&root, &original)?);
+    let active = &mut base.layers[0];
+    active.rotation = 90.;
+    active.flip = true;
+    active.scale = 0.8;
+    active.x = 0.1;
+    let mut req = json!({"action":"mask","index":0,"strokes":[{"points":[[0.6,0.3]],"restore":false,"size":0.14}]});
+    let output = command(&root, &base, &req)?;
+    let name = output["file"].as_str().unwrap();
+    let mask = image::open(root.join(name))?.into_luma8();
+    assert_eq!(mask[(75, 50)][0], 0);
+    assert_eq!(mask[(60, 30)][0], 255);
+    base.layers[0].mask = Some(name.into());
+    let composite = base.render(&root, 100, 100, false)?;
+    assert_eq!(composite[(60, 30)][0], 255);
+    assert_eq!(composite[(60, 50)][0], 0);
+    req["strokes"][0]["restore"] = json!(true);
+    req["strokes"][0]["size"] = json!(0.2);
+    let output = command(&root, &base, &req)?;
+    let restored = image::open(root.join(output["file"].as_str().unwrap()))?.into_luma8();
+    assert!(restored.iter().all(|&v| v == 255));
+    assert_eq!(image::open(root.join(name))?.into_luma8(), mask);
+    assert_eq!(
+        image::open(root.join(&base.layers[0].file))?.into_rgba8(),
+        original
+    );
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn painted_mask_tracks_anatomical_wrap_and_perspective() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let original = RgbaImage::from_pixel(180, 240, Rgba([0, 0, 0, 255]));
+    let mut base = scene(&store(&root, &original)?);
+    base.angle = [0.3, -0.35];
+    let active = &mut base.layers[0];
+    active.rotation = 18.;
+    active.flip = true;
+    active.wrap.curve = 0.8;
+    active.wrap.bend = 0.65;
+    active.wrap.taper = 0.3;
+    active.wrap.dome = 0.32;
+    let req = json!({"action":"mask","index":0,"strokes":[{"points":[[0.42,0.65]],"restore":false,"size":0.1}]});
+    let before = base.render(&root, 100, 100, false)?;
+    assert_eq!(before[(42, 65)][0], 0);
+    let output = command(&root, &base, &req)?;
+    base.layers[0].mask = Some(output["file"].as_str().unwrap().into());
+    let composite = base.render(&root, 100, 100, false)?;
+    assert_eq!(composite[(42, 65)][0], 255);
+    assert_eq!(composite[(50, 50)][0], 0);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn pressure_paint_interpolates_erases_and_rejects_invalid_inputs() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let base = scene("1.png");
+    let mut req = json!({"action":"paint","color":"#c8120A","tip":"Pen","strokes":[
+        {"points":[[0.1,0.5],[0.9,0.5]],"restore":false,"size":0.2,"pressures":[0.2,1.]},
+        {"points":[[0.5,0.5]],"restore":true,"size":0.07}
+    ]});
+    let output = command(&root, &base, &req)?;
+    let drawing = image::open(root.join(output["file"].as_str().unwrap()))?.into_rgba8();
+    assert_eq!(drawing[(10, 54)][3], 0);
+    assert_eq!(drawing[(80, 54)].0, [200, 18, 10, 255]);
+    assert_eq!(drawing[(50, 50)][3], 0);
+    assert_eq!(drawing[(45, 50)][3], 255);
+    for tip in ["Pencil", "Shade"] {
+        req["tip"] = json!(tip);
+        let output = command(&root, &base, &req)?;
+        let drawing = image::open(root.join(output["file"].as_str().unwrap()))?.into_rgba8();
+        assert!((1..255).contains(&drawing[(80, 54)][3]));
+    }
+    req["strokes"][0]["pressures"] = json!([1.2]);
+    assert!(command(&root, &base, &req).is_err());
+    req["strokes"] = json!([]);
+    assert!(command(&root, &base, &req).is_err());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn region_growing_preserves_enclosed_background_and_disconnected_twins() -> Result<()> {
+    let image = RgbaImage::from_fn(100, 100, |x, y| {
+        let inner = (25..35).contains(&x) && (25..35).contains(&y);
+        if ((10..50).contains(&x) || (60..90).contains(&x)) && (10..90).contains(&y) && !inner {
+            Rgba([x as u8, 45, 20, 255])
+        } else {
+            Rgba([245, 248, 254, 255])
+        }
+    });
+    let mask = regions::select(&image, None, 0.4)?;
+    assert_eq!(mask[(12, 20)][0], 255);
+    assert_eq!(mask[(0, 7)][0], 0);
+    assert_eq!(mask[(30, 30)][0], 255);
+    let mut marks = GrayImage::new(100, 100);
+    marks[(12, 20)] = Luma([255]);
+    let mask = regions::select(&image, Some(marks), 0.4)?;
+    assert_eq!(mask[(35, 40)][0], 255);
+    assert_eq!(mask[(30, 30)][0], 0);
+    assert_eq!(mask[(75, 50)][0], 0);
+    Ok(())
+}
+
+#[test]
+fn automated_mask_does_not_remove_an_entire_layer() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let original = RgbaImage::from_pixel(100, 100, Rgba([255; 4]));
+    let base = scene(&store(&root, &original)?);
+    let req = json!({"action":"background","tolerance":0.5,"index":0,"strokes":[]});
+    assert!(command(&root, &base, &req).is_err());
+    assert_eq!(fs::read_dir(&root)?.count(), 1);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn selection_tracks_pen_pressure_and_restored_regions() -> Result<()> {
+    let base = scene("1.png");
+    let strokes = json!([
+         {"points":[[0.1,0.5],[0.9,0.5]],"restore":false,"size":0.2,"pressures":[0.2,1.]},
+         {"points":[[0.5,0.5]],"restore":true,"size":0.07}
+    ]);
+    let alpha = selection(&base, &strokes)?;
+    assert_eq!(alpha[5450], 255);
+    assert_eq!(alpha[5050], 0);
+    assert_eq!(alpha[5480], 255);
+    assert_eq!(alpha[5410], 0);
+    assert!(alpha.into_iter().all(|a| a == 0 || a == 255));
+    Ok(())
+}

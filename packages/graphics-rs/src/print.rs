@@ -1,10 +1,13 @@
+mod output;
+#[cfg(test)]
+mod tests;
+mod vector;
 use crate::Result;
-use flate2::{write::ZlibEncoder, Compression};
 use image::RgbaImage;
-use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str};
+pub use output::export;
+use pdf_writer::{Content, Name, Str};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{io::Write, path::Path};
 
 const MARGIN: f32 = 12.;
 const OVERLAP: f32 = 8.;
@@ -20,6 +23,20 @@ enum Side {
 enum Paper {
     A4,
     Letter,
+    A3,
+    Tabloid,
+    Legal,
+}
+#[derive(Default, Clone, Copy, PartialEq, Deserialize, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Format {
+    #[default]
+    Pdf,
+    Svg,
+}
+fn ink(img: &RgbaImage, x: u32, y: u32) -> bool {
+    let [r, g, b, _] = img[(x, y)].0.map(u32::from);
+    77 * r + 150 * g + 29 * b < 128 * 256
 }
 #[derive(Clone, Copy, Serialize, Deserialize, Debug)]
 struct Crop {
@@ -51,7 +68,16 @@ pub fn bounds(img: &RgbaImage) -> Result<Value> {
     })?)
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Spec {
+    #[serde(default)]
+    format: Format,
+    thermal: Option<u32>,
+    stroke_mm: Option<f32>,
+    #[serde(default)]
+    separate: bool,
+    #[serde(default)]
+    proofs: bool,
     crop: Option<Crop>,
     paper: Paper,
     axis: Side,
@@ -61,6 +87,16 @@ struct Spec {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
+    #[serde(skip)]
+    format: Format,
+    #[serde(skip)]
+    thermal: Option<u32>,
+    #[serde(skip)]
+    stroke_mm: Option<f32>,
+    #[serde(skip)]
+    separate: bool,
+    #[serde(skip)]
+    proof_axis: Option<bool>,
     crop: Crop,
     width: f32,
     height: f32,
@@ -104,6 +140,9 @@ pub fn plan(value: &Value, w: u32, h: u32) -> Result<Plan> {
     let (short, long) = match spec.paper {
         Paper::A4 => (210., 297.),
         Paper::Letter => (215.9, 279.4),
+        Paper::Legal => (215.9, 355.6),
+        Paper::A3 => (297., 420.),
+        Paper::Tabloid => (279.4, 431.8),
     };
     let grid = |a: f64, b: f64| {
         let step = |length: f64| length - (2. * MARGIN + OVERLAP) as f64;
@@ -113,6 +152,11 @@ pub fn plan(value: &Value, w: u32, h: u32) -> Result<Plan> {
                 .max(1.)) as u32
         };
         Plan {
+            format: spec.format,
+            thermal: spec.thermal,
+            stroke_mm: spec.stroke_mm,
+            separate: spec.separate,
+            proof_axis: None,
             crop,
             width: width as f32,
             height: height as f32,
@@ -126,6 +170,47 @@ pub fn plan(value: &Value, w: u32, h: u32) -> Result<Plan> {
             step_y: step(b) as f32,
         }
     };
+    if spec.thermal.is_some_and(|dpi| !matches!(dpi, 203 | 300)) {
+        return Err("Choose a 203 or 300 dpi printer.".into());
+    }
+    if let Some(mm) = spec.stroke_mm {
+        let diameter = mm as f64 / scale;
+        if !(0.1..=1.).contains(&mm) || !(0.99..=32.).contains(&diameter) {
+            return Err("Line width outside the 1 to 32 pixel range at this size.".into());
+        }
+    }
+    if spec.format == Format::Svg && (spec.separate || spec.thermal.is_some() || spec.proofs) {
+        return Err("Choose PDF for thermal, proof or separated pages.".into());
+    }
+    if spec.format == Format::Svg {
+        if width.max(height) > 1500. {
+            return Err("Keep both SVG dimensions within 150 cm.".into());
+        }
+        let mut svg = grid(short, long);
+        svg.cols = 1;
+        svg.rows = 1;
+        return Ok(svg);
+    }
+    if spec.proofs {
+        if spec.thermal.is_some() || spec.stroke_mm.is_some() || spec.separate {
+            return Err(
+                "Size proofs require the original line weight and combined artwork.".into(),
+            );
+        }
+        for mut plan in [grid(short, long), grid(long, short)] {
+            let a = plan.paper_width - 2. * MARGIN;
+            let b = plan.paper_height - 2. * MARGIN;
+            if plan.width * 2.55 + 12. <= a && plan.height <= b {
+                plan.proof_axis = Some(true);
+                return Ok(plan);
+            }
+            if plan.height * 2.55 + 12. <= b && plan.width <= a {
+                plan.proof_axis = Some(false);
+                return Ok(plan);
+            }
+        }
+        return Err("Reduce the size or choose larger paper for all three proofs.".into());
+    }
     let portrait = grid(short, long);
     let landscape = grid(long, short);
     let best = if portrait.cols * portrait.rows <= landscape.cols * landscape.rows {
@@ -133,33 +218,70 @@ pub fn plan(value: &Value, w: u32, h: u32) -> Result<Plan> {
     } else {
         landscape
     };
-    if best.cols * best.rows > 36 {
+    if best.cols * best.rows > (if spec.separate { 12 } else { 36 }) {
         return Err("Reduce the size to use at most 36 sheets.".into());
+    }
+    if let Some(dpi) = spec.thermal {
+        let (w, h) = best.raster(dpi);
+        if w as u64 * h as u64 > 60_000_000 {
+            return Err("Reduce thermal print size or switch to standard PDF.".into());
+        }
     }
     Ok(best)
 }
 
 impl Plan {
-    fn sheet(&self, col: u32, row: u32) -> Vec<u8> {
+    fn raster(&self, dpi: u32) -> (u32, u32) {
+        let dots = |v: f32| (v * dpi as f32 / 25.4).round().max(1.) as u32;
+        (dots(self.width), dots(self.height))
+    }
+    fn sheet(&self, col: u32, row: u32, pass: &str) -> Vec<u8> {
         let mut c = Content::new();
         let (w, h) = (self.paper_width, self.paper_height);
         let x = (self.cols as f32 * self.step_x + OVERLAP - self.width) * 0.5 + MARGIN
             - col as f32 * self.step_x;
         let top = (self.rows as f32 * self.step_y + OVERLAP - self.height) * 0.5 + MARGIN
             - row as f32 * self.step_y;
-        let (dx, left) = if self.mirror {
-            (-self.width, x + self.width)
-        } else {
-            (self.width, x)
-        };
         c.transform([PT, 0., 0., PT, 0., 0.])
             .save_state()
             .rect(MARGIN, MARGIN, w - 2. * MARGIN, h - 2. * MARGIN)
             .clip_nonzero()
-            .end_path()
-            .transform([dx, 0., 0., self.height, left, h - top - self.height])
-            .x_object(Name(b"Art"))
-            .restore_state();
+            .end_path();
+        let mut place = |x: f32, y: f32, scale: f32| {
+            let width = self.width * scale;
+            let (dx, left) = if self.mirror {
+                (-width, x + width)
+            } else {
+                (width, x)
+            };
+            c.save_state()
+                .transform([dx, 0., 0., self.height * scale, left, y])
+                .x_object(Name(b"Art"))
+                .restore_state();
+        };
+        if let Some(horizontal) = self.proof_axis {
+            let (length, span) = if horizontal {
+                (w, self.width)
+            } else {
+                (h, self.height)
+            };
+            let mut offset = (length - 2.55 * span - 12.) / 2.;
+            for scale in [1., 0.85, 0.7] {
+                if horizontal {
+                    place(offset, (h - self.height * scale) / 2., scale);
+                } else {
+                    place(
+                        (w - self.width * scale) / 2.,
+                        h - offset - self.height * scale,
+                        scale,
+                    );
+                }
+                offset += span * scale + 6.;
+            }
+        } else {
+            place(x, h - top - self.height, 1.);
+        }
+        c.restore_state();
         c.set_line_width(0.18);
         for (a, neighbor) in [(MARGIN, col > 0), (w - MARGIN, col + 1 < self.cols)] {
             let u = if !neighbor {
@@ -200,15 +322,19 @@ impl Plan {
             ""
         };
         let flip = if self.mirror { "   /   Mirrored" } else { "" };
-        let label = format!(
-            "Inkform    Row {} of {}    Column {} of {}{}{}   /   Actual size 100%",
-            row + 1,
-            self.rows,
-            col + 1,
-            self.cols,
-            overlap,
-            flip
-        );
+        let label = if self.proof_axis.is_some() {
+            format!("Inkform   Sizes 100%, 85%, 70%{flip}   /   Actual size 100%")
+        } else {
+            format!(
+                "Inkform {pass}   Row {} of {}    Column {} of {}{}{}   /   Actual size 100%",
+                row + 1,
+                self.rows,
+                col + 1,
+                self.cols,
+                overlap,
+                flip
+            )
+        };
         for (text, at) in [(label.as_str(), MARGIN), ("50 mm", w - 73.)] {
             c.begin_text()
                 .set_font(Name(b"F"), 2.65)
@@ -217,63 +343,5 @@ impl Plan {
                 .end_text();
         }
         c.finish().to_vec()
-    }
-    pub fn write(&self, path: &Path, img: &RgbaImage) -> Result<()> {
-        let mut pdf = Pdf::new();
-        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-        let mut bytes = Vec::with_capacity(img.width() as usize * 3);
-        for row in img
-            .rows()
-            .skip(self.crop.y as usize)
-            .take(self.crop.height as usize)
-        {
-            bytes.clear();
-            for pixel in row
-                .skip(self.crop.x as usize)
-                .take(self.crop.width as usize)
-            {
-                bytes.extend_from_slice(&pixel.0[..3]);
-            }
-            encoder.write_all(&bytes)?;
-        }
-        let data = encoder.finish()?;
-        let (tree, art, font) = (Ref::new(2), Ref::new(3), Ref::new(4));
-        pdf.catalog(Ref::new(1)).pages(tree);
-        let mut image = pdf.image_xobject(art, &data);
-        image.filter(Filter::FlateDecode);
-        image
-            .width(self.crop.width as i32)
-            .height(self.crop.height as i32)
-            .bits_per_component(8);
-        image.color_space().device_rgb();
-        image.finish();
-        drop(data);
-        pdf.type1_font(font).base_font(Name(b"Helvetica"));
-        let count = (self.cols * self.rows) as i32;
-        let ids = (0..count).map(|i| Ref::new(5 + i * 2));
-        pdf.pages(tree).kids(ids.clone()).count(count);
-        for (i, page_id) in ids.enumerate() {
-            let content = Ref::new(6 + 2 * i as i32);
-            let mut page = pdf.page(page_id);
-            page.parent(tree)
-                .media_box(Rect::new(
-                    0.,
-                    0.,
-                    self.paper_width * PT,
-                    self.paper_height * PT,
-                ))
-                .contents(content);
-            let mut resources = page.resources();
-            resources.fonts().pair(Name(b"F"), font);
-            resources.x_objects().pair(Name(b"Art"), art);
-            resources.finish();
-            page.finish();
-            pdf.stream(
-                content,
-                &self.sheet(i as u32 % self.cols, i as u32 / self.cols),
-            );
-        }
-        std::fs::write(path, pdf.finish())?;
-        Ok(())
     }
 }

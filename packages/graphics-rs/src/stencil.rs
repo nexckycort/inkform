@@ -1,17 +1,64 @@
+mod strokes;
 use crate::Result;
 use image::RgbaImage;
 use serde::Deserialize;
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+enum Subject {
+    #[default]
+    General,
+    Portrait,
+    Flower,
+    Animal,
+    Sculpture,
+    Drawing,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq)]
+enum Pattern {
+    #[default]
+    Solid,
+    Dash,
+    Dot,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Pass {
+    Complete,
+    Outline,
+    Major,
+    Shadows,
+}
 
 #[derive(Default, Deserialize)]
 pub struct Stencil {
     detail: f32,
     weight: f32,
     shade: f32,
+    #[serde(default)]
+    subject: Subject,
+    #[serde(default)]
+    pattern: Pattern,
+    spacing: Option<f32>,
 }
 
 impl Stencil {
     pub fn apply(&self, image: &mut RgbaImage) -> Result<()> {
-        if ![self.detail, self.weight, self.shade]
+        self.draw(image, Pass::Complete, None)
+    }
+    pub fn draw(&self, image: &mut RgbaImage, pass: Pass, stroke: Option<f32>) -> Result<()> {
+        let spacing = self.spacing.unwrap_or(0.4);
+        let detail = if pass == Pass::Major {
+            self.detail * 0.25
+        } else {
+            self.detail
+        };
+        let pattern = if pass == Pass::Major {
+            Pattern::Solid
+        } else {
+            self.pattern
+        };
+        if ![self.detail, self.weight, self.shade, spacing]
             .iter()
             .all(|v| (0.0..=1.).contains(v))
         {
@@ -21,10 +68,26 @@ impl Stencil {
         let edge = w.max(h) as f32;
         let mut gray: Vec<u8> = image
             .pixels()
-            .map(|p| ((77 * p[0] as u32 + 150 * p[1] as u32 + 29 * p[2] as u32 + 128) >> 8) as u8)
+            .map(|p| {
+                let [r, g, b, _] = p.0.map(u32::from);
+                let luma = (77 * r + 150 * g + 29 * b + 128) >> 8;
+                match self.subject {
+                    Subject::Flower => ((luma + r.min(g).min(b)) / 2) as u8,
+                    Subject::Portrait => ((luma * 3 + r) / 4) as u8,
+                    _ => luma as u8,
+                }
+            })
             .collect();
+        let (smooth, radius, sensitivity) = match self.subject {
+            Subject::Portrait => (1.45, 1.1, 1.12),
+            Subject::Flower => (0.85, 1., 0.9),
+            Subject::Animal => (0.5, 0.72, 0.85),
+            Subject::Sculpture => (1.6, 1.5, 1.3),
+            Subject::Drawing => (0., 1., 1.),
+            Subject::General => (1., 1., 1.),
+        };
         let mut row = vec![0; w];
-        for _ in 0..(edge / 1100.).round() as usize {
+        for _ in 0..(edge * smooth / 1100.).round() as usize {
             for pixels in gray.chunks_exact_mut(w) {
                 for (x, out) in row.iter_mut().enumerate() {
                     *out = blur(
@@ -46,8 +109,8 @@ impl Stencil {
                 }
             }
         }
-        let r = (edge / 560.).round().max(1.) as usize;
-        let threshold = 5. + (1. - self.detail).powi(2) * 70.;
+        let r = (edge * radius / 560.).round().max(1.) as usize;
+        let threshold = (5. + (1. - detail).powi(2) * 70.) * sensitivity;
         let mut lines = Vec::with_capacity(gray.len());
         for y in 0..h {
             let top = y.saturating_sub(r) * w;
@@ -57,6 +120,10 @@ impl Stencil {
                 let left = x.saturating_sub(r);
                 let right = (x + r).min(w - 1);
                 let center = gray[row + x] as i32;
+                if self.subject == Subject::Drawing {
+                    lines.push(((55. + detail * 185. - center as f32) * 12. + 128.) as u8);
+                    continue;
+                }
                 let pair = |a: usize, b: usize| gray[a] as i32 + gray[b] as i32 - 2 * center;
                 let h_edge = pair(row + left, row + right);
                 let v_edge = pair(top + x, bottom + x);
@@ -65,7 +132,20 @@ impl Stencil {
                 lines.push(((ridge - threshold) * 28. + 128.) as u8);
             }
         }
-        let spread = (edge / 850.).max(1.) * self.weight;
+        let spread = stroke.map_or((edge / 850.).max(1.) * self.weight, |diameter| {
+            ((diameter - 1.) * 0.5).max(0.)
+        });
+        if pass == Pass::Shadows {
+            lines.fill(0);
+        } else if stroke.is_some() || pattern != Pattern::Solid {
+            strokes::trace(&mut lines, w, h, pattern, spacing, spread);
+        }
+        let spread = if let Some(diameter) = stroke {
+            strokes::calibrate(&mut lines, w, h, diameter.round() as usize);
+            0.
+        } else {
+            spread
+        };
         let radius = spread.ceil() as usize;
         if radius > 0 {
             for pixels in lines.chunks_exact_mut(w) {
@@ -93,7 +173,10 @@ impl Stencil {
             for (x, &line) in row.iter().enumerate() {
                 let i = offset + x;
                 let mut ink = line;
-                if self.shade > 0. && gray[i] < 220 {
+                if matches!(pass, Pass::Shadows | Pass::Complete)
+                    && self.shade > 0.
+                    && gray[i] < 220
+                {
                     let dy = (y as f32 + 0.5) % period - period * 0.5;
                     let stagger = ((y as f32 / period) as usize % 2) as f32 * 0.5;
                     let dx = (x as f32 + 0.5 + stagger * period) % period - period * 0.5;

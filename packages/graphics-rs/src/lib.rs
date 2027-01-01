@@ -1,6 +1,9 @@
+mod ai;
 mod bridge;
 mod color;
 mod fit;
+mod library;
+mod portable;
 mod print;
 mod render;
 mod stencil;
@@ -79,46 +82,6 @@ fn decode(root: &Path, mut decoder: impl ImageDecoder) -> Result<Value> {
     Ok(json!({"file":store(root,&img)?,"width":img.width(),"height":img.height()}))
 }
 
-#[derive(Deserialize)]
-struct Stroke {
-    size: f32,
-    points: Vec<[f32; 2]>,
-    restore: bool,
-}
-fn mask(w: u32, h: u32, strokes: &[Stroke]) -> Vec<u8> {
-    let mut buf = vec![0; (w * h) as usize];
-    for s in strokes {
-        let radius = (s.size * w as f32 / 2.).clamp(0.5, w as f32);
-        let mut last = None;
-        for &[px, py] in &s.points {
-            let x = px.clamp(0., 1.) * w as f32;
-            let y = py.clamp(0., 1.) * h as f32;
-            let (ox, oy) = last.unwrap_or((x, y));
-            let dx = x - ox;
-            let dy = y - oy;
-            let steps = (dx.hypot(dy) / (radius * 0.35).max(1.)).ceil().max(1.) as u32;
-            for step in 1..=steps {
-                let t = step as f32 / steps as f32;
-                let (cx, cy) = (ox + t * dx, oy + t * dy);
-                for row in (cy - radius) as u32..((cy + radius).ceil() as u32).min(h) {
-                    let span = (radius * radius - (row as f32 + 0.5 - cy).powi(2))
-                        .max(0.)
-                        .sqrt();
-                    let start = ((cx - span).round() as u32).min(w);
-                    let end = ((cx + span).round() as u32).min(w);
-                    buf[(row * w + start) as usize..(row * w + end) as usize].fill(if s.restore {
-                        0
-                    } else {
-                        255
-                    });
-                }
-            }
-            last = Some((x, y));
-        }
-    }
-    buf
-}
-
 // Exclusive groups preserve the source exactly when all layers are visible.
 fn split(img: &RgbaImage) -> Vec<(String, RgbaImage)> {
     let mut layers: Vec<_> = ["Shadows", "Ink", "Color"]
@@ -145,6 +108,9 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     let op = req["op"].as_str().ok_or("Missing operation")?;
     let journal = root.join("studio.json");
     match op {
+        "pack" | "unpack" | "inspect" | "discard" => return portable::command(root, &req),
+        "library" => return library::command(root, &req),
+        "aiPrepare" | "aiResult" | "aiDiscard" | "aiUpscale" => return ai::command(root, &req),
         "open" => {
             fs::create_dir_all(root)?;
             let data = if journal.exists() {
@@ -188,6 +154,9 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     }
     let scene: Scene = serde_json::from_value(req["scene"].clone())?;
     let (w, h) = scene.dimensions(4096)?;
+    if op == "brush" {
+        return render::brush::command(root, &scene, &req);
+    }
     if op == "fitWrap" {
         let index = req["index"].as_u64().ok_or("Choose a design layer")?;
         return scene.fit_wrap(root, index as usize);
@@ -196,10 +165,7 @@ fn command(root: &Path, request: &str) -> Result<Value> {
         return Ok(serde_json::to_value(print::plan(&req["print"], w, h)?)?);
     }
     if op == "export" && req.get("print").is_some() {
-        let plan = print::plan(&req["print"], w, h)?;
-        let path = root.join(format!("Inkform-{}.pdf", id()));
-        plan.write(&path, &scene.render(root, w, h, false)?)?;
-        return Ok(json!({"path":path}));
+        return print::export(root, &req, w, h);
     }
     let mut img = if op == "export" && req["transparent"] == true {
         scene.transparent(root, w, h, req["inkOnly"] == true)?
@@ -222,8 +188,7 @@ fn command(root: &Path, request: &str) -> Result<Value> {
             Ok(json!(output))
         }
         "cut" | "erase" => {
-            let strokes: Vec<Stroke> = serde_json::from_value(req["strokes"].clone())?;
-            let selection = mask(w, h, &strokes);
+            let selection = render::brush::selection(&scene, &req["strokes"])?;
             if !selection.contains(&255) {
                 return Err("Paint the area to edit".into());
             }

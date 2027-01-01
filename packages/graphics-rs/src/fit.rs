@@ -17,6 +17,41 @@ impl Axis {
         ]
     }
 
+    fn skin_support(self, photo: &RgbaImage, width: f32) -> bool {
+        let mut matches = 0;
+        let mut contours = 0;
+        for step in -3..=3 {
+            let y = step as f32 * width * 0.25;
+            let Some((offset, span)) = self.section(photo, y) else {
+                continue;
+            };
+            if offset.abs() > width * 0.32 || !(0.51..=1.56).contains(&(span / width)) {
+                continue;
+            }
+            contours += 1;
+            let mut row = 0;
+            for across in -2..=2 {
+                let [x, y] = self.point(offset + across as f32 * span * 0.14, y);
+                if let Some(p) = photo.get_pixel_checked(x as u32, y as u32) {
+                    let [r, g, b, a] = p.0.map(f32::from);
+                    let warmth = (r - b) / (r + g + b + 32.);
+                    if a >= 128.
+                        && (0.012..0.52).contains(&warmth)
+                        && r + 2. >= g
+                        && g + 14. >= b
+                        && r < g * 2.2 + 16.
+                    {
+                        row += 1;
+                    }
+                }
+            }
+            if row >= 3 {
+                matches += 1;
+            }
+        }
+        contours >= 6 && matches >= 5
+    }
+
     fn section(self, photo: &RgbaImage, y: f32) -> Option<(f32, f32)> {
         let sample = |d: f32| {
             let [x, y] = self.point(d, y);
@@ -37,7 +72,8 @@ impl Axis {
                     let delta = (0..3)
                         .map(|i| prev[i].abs_diff(next[i]) as i32)
                         .sum::<i32>();
-                    if delta > score && delta > 82 {
+                    let exposure = (0..3).map(|i| prev[i] as i32 + next[i] as i32).sum::<i32>();
+                    if delta > score && delta > (exposure / 6).clamp(42, 82) {
                         score = delta;
                         best = Some(d as f32 - 2.);
                     }
@@ -83,16 +119,13 @@ fn detect(photo: &RgbaImage, origin: [f32; 2], rotation: f32) -> Option<(Axis, f
             continue;
         }
         let score = width + 2. * (a - b).abs() + variation + 0.2 * offset.abs();
-        if score < best {
+        let centered = Axis {
+            origin: axis.point(offset, 0.),
+            ..axis
+        };
+        if score < best && centered.skin_support(photo, width) {
             best = score;
-            result = Some((
-                Axis {
-                    origin: axis.point(offset, 0.),
-                    ..axis
-                },
-                width,
-                angle,
-            ));
+            result = Some((centered, width, angle));
         }
     }
     result
@@ -109,7 +142,7 @@ pub fn estimate(
     let origin = [(center[0] + 0.5) * w, (center[1] + 0.5) * h];
     let (axis, width, angle) = detect(photo, origin, rotation)
         .ok_or("No clear contour. Center the design on a well-lit area or use manual controls.")?;
-    if wrap == Wrap::default() {
+    if wrap.curve == 0. && wrap.taper == 0. && wrap.dome == 0. && wrap.bend == 0. {
         wrap.curve = 0.82;
     }
     let (sw, sh) = (design.0 as f32, design.1 as f32);

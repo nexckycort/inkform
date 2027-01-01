@@ -1,3 +1,5 @@
+#[path = "brush.rs"]
+pub(crate) mod brush;
 use super::{color::Grade, file, Result};
 use image::{imageops, Rgba, RgbaImage};
 use serde::Deserialize;
@@ -366,7 +368,9 @@ impl Scene {
             let (sn, cs) = layer.rotation.to_radians().sin_cos();
             let fit = layer.scale.max(0.01) * (wf / sw).min(hf / sh);
             let wrap = layer.wrap.projection(sw, sh);
+            let skin = layer.wrap.surface(&output, layer.x, layer.y);
             let identity = flat
+                && skin.is_none()
                 && wrap.is_none()
                 && !layer.flip
                 && !layer.ink
@@ -439,6 +443,9 @@ impl Scene {
                 }
                 if let Some(lighting) = &local {
                     lighting.apply(&src, sx, sy, &mut p);
+                }
+                if let Some(skin) = &skin {
+                    skin.apply(&mut p, dst);
                 }
                 let a = p[3] as f32 * opacity;
                 if a == 0. {

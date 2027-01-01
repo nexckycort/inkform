@@ -20,29 +20,6 @@ fn split_reassembles_exactly() {
     assert_eq!(original, result);
 }
 #[test]
-fn brush_interpolates_and_restores() {
-    let values = mask(
-        100,
-        100,
-        &[
-            Stroke {
-                size: 0.15,
-                points: vec![[0., 0.5], [1., 0.5]],
-                restore: false,
-            },
-            Stroke {
-                size: 0.05,
-                points: vec![[0.5, 0.5]],
-                restore: true,
-            },
-        ],
-    );
-    assert_eq!(values[5010], 255);
-    assert_eq!(values[5050], 0);
-    assert_eq!(values[0], 0);
-    assert_eq!(values[5099], 255);
-}
-#[test]
 fn project_cut_move_erase_and_export() -> Result<()> {
     let dir = std::env::temp_dir().join(id());
     fs::create_dir_all(&dir)?;
