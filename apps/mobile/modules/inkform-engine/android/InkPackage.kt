@@ -52,7 +52,7 @@ internal class InkEngine(private val context: ReactApplicationContext) :
                     }
                 }
                 val output = Engine.command(root.path, request)
-                if (payload.getString("op") == "export") {
+                if (payload.getString("op") in setOf("export", "exportPsd", "timelapse")) {
                     val result = JSONObject(output)
                     if (result.has("path")) {
                         val src = File(result.getString("path"))
