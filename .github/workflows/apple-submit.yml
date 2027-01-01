@@ -8,6 +8,10 @@ on:
         options: [screenshots, attach, submit]
       build:
         type: string
+      confirm-exempt:
+        description: Confirm that this selected build uses only exempt encryption
+        type: boolean
+        default: false
       screenshots-run:
         type: string
 permissions:
@@ -34,6 +38,7 @@ jobs:
           path: screens
       - name: Manage the initial iOS release
         env:
+          CONFIRM_EXEMPT: ${{ inputs.confirm-exempt }}
           BUILD_NUMBER: ${{ inputs.build }}
           SUBMIT: ${{ inputs.action == 'submit' }}
           ACTION: ${{ inputs.action }}

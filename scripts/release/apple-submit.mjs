@@ -33,39 +33,16 @@ const path = 'appStoreVersions/' + draft.id
 await apple(path + '/relationships/build', link(build).data)
 console.log('Attached', version, buildNumber)
 if (build.attributes.usesNonExemptEncryption == null) {
-  const declarations = await apple(
-    'appEncryptionDeclarations?filter[app]=' + app.id
-  )
-  let declaration = declarations.find(
-    (d) =>
-      d.attributes.containsThirdPartyCryptography &&
-      !d.attributes.availableOnFrenchStore &&
-      !d.attributes.containsProprietaryCryptography
-  )
-  if (!declaration)
-    declaration = await apple(
-      'appEncryptionDeclarations',
-      {
-        type: 'appEncryptionDeclarations',
-        attributes: {
-          appDescription:
-            'Offline tattoo artwork editor. Users can optionally protect exported project backups with a passphrase using the age library.',
-          containsProprietaryCryptography: false,
-          containsThirdPartyCryptography: true,
-          availableOnFrenchStore: false,
-        },
-        relationships: { app: link(app) },
-      },
-      'POST'
+  if (process.env.CONFIRM_EXEMPT === 'true') {
+    const updated = await apple('builds/' + build.id, {
+      ...link(build).data,
+      attributes: { usesNonExemptEncryption: false },
+    })
+    console.log(
+      'Uses non-exempt encryption',
+      updated.attributes.usesNonExemptEncryption
     )
-  console.log(
-    'Encryption declaration',
-    declaration.attributes.appEncryptionDeclarationState
-  )
-  await apple(
-    'builds/' + build.id + '/relationships/appEncryptionDeclaration',
-    link(declaration).data
-  )
+  } else console.log('Export compliance pending')
 }
 if (process.env.SUBMIT === 'true') {
   const submissions = await apple(
