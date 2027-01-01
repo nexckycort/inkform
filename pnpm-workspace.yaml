@@ -9,9 +9,14 @@ catalog:
   typescript: ^6.0.3
   effect: 4.2.1
 minimumReleaseAgeExclude:
+  - astro@7.5.8
+  - "@astrojs/internal-helpers@0.14.2"
+  - "@astrojs/runtime@0.1.9"
+  - "@astrojs/vite-plugin-astro@0.1.10"
   - '@inkform/*'
   - '@react-native/*'
   - effect@4.2.1
 allowBuilds:
+  workerd: false
   unrs-resolver: false
   esbuild: true

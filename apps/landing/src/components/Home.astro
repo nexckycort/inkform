@@ -1,0 +1,53 @@
+---
+import Site from '../layouts/Site.astro'
+import {Image} from 'astro:assets'
+import hero from '../images/sleeve.png'
+import original from '../../../mobile/assets/aurora.png'
+import stencil from '../images/transfer.png'
+const {en=false}=Astro.props
+const t=(es:string,english:string)=>en?english:es
+const description=t('Combina tus ilustraciones, prueba el tatuaje sobre la piel y prepara el stencil a tamaño real. Gratis y sin conexión en Android y iOS.','Combine your artwork, preview a tattoo on skin and print a true-size stencil. Free offline tattoo editing for Android and iOS.')
+const tools=[
+[t('Composición','Composition'),t('Combina hasta 12 capas. Separa el sujeto del fondo con IA local y ajusta las máscaras con el pincel.','Combine up to 12 layers. Separate a subject from its background with local AI and refine masks with a brush.')],
+[t('Luz y color','Light and color'),t('Mueve dos focos sobre el diseño sin mover la imagen. Ajusta las curvas RGB, el contraste y la temperatura por capa.','Move two lights across the design while the image stays still. Adjust RGB curves, contrast and temperature per layer.')],
+[t('Ajuste anatómico','Body placement'),t('Adapta el diseño con una malla, pruébalo con la cámara y gira una manga de 360° sobre un brazo 3D.','Shape a design with a mesh, preview it on camera and spin a 360° sleeve on a 3D arm.')],
+[t('Dibujo y lettering','Drawing and lettering'),t('Traza con presión en equipos compatibles. Importa tus fuentes y ajusta la curva y el espaciado del texto.','Draw with pressure on compatible devices. Import your fonts and adjust text curvature and spacing.')],
+[t('Impresión','Printing'),t('Elige centímetros o pulgadas. Divide una pieza grande en varias hojas con marcas de registro y calibra tu impresora.','Choose centimeters or inches. Tile a large piece across sheets with registration marks and calibrate your printer.')],
+[t('Tu estudio','Your studio'),t('Organiza flashes, citas y presupuestos. Guarda versiones, presenta el diseño al cliente y exporta el proceso en vídeo.','Organize flash, appointments and quotes. Save versions, present artwork to a client and export the process as a video.')]]
+const faq=[
+[t('¿Dónde descargo Inkform?','Where can I download Inkform?'),t('La publicación en Google Play y App Store está pendiente. Puedes preguntar por el acceso de prueba en hello@evuo.cc.','Public releases on Google Play and the App Store are pending. Ask about test access at hello@evuo.cc.')],
+[t('¿Necesito una cuenta o créditos?','Do I need an account or credits?'),t('No. El editor es gratuito y funciona sin registro, créditos ni suscripción. Está dirigido a mayores de 16 años.','No. The editor is free, with no account, credits or subscription. It is designed for ages 16 and up.')],
+[t('¿Qué pasa con las fotos de mis clientes?','What happens to client photos?'),t('La edición y el recorte con IA se hacen en tu dispositivo. Tú eliges qué compartir y puedes cifrar las copias de tus proyectos.','Editing and AI cutouts run on your device. You choose what to share and can encrypt your project backups.')],
+[t('¿Puedo llevar mis diseños a otras apps?','Can I work with other apps?'),t('Sí. Exporta PNG transparente, SVG o PDF. Puedes intercambiar archivos PSD RGB de 8 bits con capas rasterizadas. Conserva el proyecto de Inkform para editar los ajustes originales.','Yes. Export transparent PNG, SVG or PDF. Exchange 8-bit RGB PSD files with raster layers. Keep the Inkform project to edit original settings.')],
+[t('¿La simulación predice el resultado final?','Does a preview predict the final result?'),t('Es una guía visual de posición y tamaño. La piel, el movimiento, la tinta anterior y la cicatrización pueden cambiar el resultado. Comprueba la escala impresa antes de transferir.','It is a visual guide to size and placement. Skin, motion, existing ink and healing can change the result. Check the printed scale before transferring.')]]
+---
+<Site en={en} title={t('Inkform — Diseño de tatuajes y stencils','Inkform — Tattoo design and stencils')} description={description}>
+<section class="hero">
+<Image class="photo" src={hero} alt={t('Tatuaje de una escultura, una peonía y una serpiente en un brazo','A sleeve with a sculpture, a peony and a snake')} widths={[720,1100,1536]} sizes="(max-width:720px) 100vw, 80vw" loading="eager" fetchpriority="high" quality={88}/>
+<div class="wrap"><div class="intro">
+<div class="tag"><i></i>{t('Editor de tatuajes','Tattoo editor')} &nbsp; / &nbsp; iOS + Android</div>
+<h1>{t('De la idea','From idea')}<br/><em>{t('a la piel.','to skin.')}</em></h1>
+<p>{description}</p>
+<a class="action" href="#stencil">{t('Probar el stencil','Try the stencil')} <span>↓</span></a>
+<a class="plain" href="#access">{t('Acceso de prueba','Get test access')} ↗</a>
+</div></div>
+</section>
+<section class="wrap demo" id="stencil">
+<div><b>01 / Stencil</b><h2>{t('Cada línea','Every line')}<br/>{t('cuenta.','counts.')}</h2>
+<p>{t('Desliza para comparar la ilustración original con el stencil de retrato generado por Inkform.','Slide to compare the original illustration with a portrait stencil generated by Inkform.')}</p>
+<p>{t('En la app puedes ajustar el detalle, el grosor y el punteado de sombras. Corrige a mano en una capa aparte sin perder tus ajustes.','In the app, adjust detail, line weight and shadow dots. Retouch a separate layer without losing your settings.')}</p>
+</div>
+<div class="compare">
+<Image src={original} width={800} alt={t('Ilustración Aurora','Aurora illustration')}/>
+<Image class="after" src={stencil} width={800} alt={t('Plantilla de retrato','Portrait stencil')}/>
+<span>Original</span><span>Stencil</span><div class="bar"><strong>↔</strong></div>
+<input type="range" min="0" max="100" value="51" aria-label={t('Comparar ilustración y stencil','Compare illustration and stencil')}/>
+</div></section>
+<section class="wrap studio" id="studio"><b>02 / {t('Herramientas','Tools')}</b><h2>{t('Tu mesa de trabajo.','Your workbench.')}</h2><div class="tools">{tools.map(([name,copy],i)=><article><b>0{i+1}</b><h3>{name}</h3><p>{copy}</p></article>)}</div></section>
+<section class="wrap faq" id="faq"><div><b>03 / FAQ</b><h2>{t('Preguntas','Questions')}</h2></div><div>{faq.map(([q,a])=><details><summary>{q}</summary><p>{a}</p></details>)}</div></section>
+<section id="access"><div class="wrap"><h2>{t('Prueba Inkform.','Try Inkform.')}</h2><p>{faq[0]![1]}</p><a class="action" href="mailto:hello@evuo.cc?subject=Inkform%20beta">{t('Solicitar acceso','Request access')} ↗</a></div></section>
+</Site>
+<script>
+const input=document.querySelector<HTMLInputElement>('.compare input')
+input?.addEventListener('input',()=>input.parentElement?.style.setProperty('--cut',input.value+'%'))
+</script>

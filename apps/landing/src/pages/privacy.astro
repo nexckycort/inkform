@@ -1,0 +1,9 @@
+---
+import Site from '../layouts/Site.astro'
+import policy from '../../../../docs/privacy.html?raw'
+const content=policy.split('<main>')[1]?.split('</main>')[0]
+if(!content) throw new Error('Missing privacy content')
+---
+<Site en policy title="Inkform privacy policy" description="How Inkform handles your artwork, client information, camera, backups and support requests.">
+<div class="legal" set:html={content}/>
+</Site>

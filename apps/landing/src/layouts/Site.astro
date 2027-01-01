@@ -1,0 +1,34 @@
+---
+import '@fontsource/anton/latin-400.css'
+import '@fontsource-variable/geist'
+import '../style.css'
+import {getImage} from 'astro:assets'
+import sleeve from '../images/sleeve.png'
+const {en,title,description,policy=false}=Astro.props
+const home=en?'/en/':'/'
+const privacy=en?'/privacy/':'/privacidad/'
+const alternate=policy?(en?'/privacidad/':'/privacy/'):(en?'/':'/en/')
+const og=await getImage({src:sleeve,width:1200,height:630,format:'jpg'})
+---
+<!doctype html>
+<html lang={en?'en':'es'}>
+<head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>{title}</title><meta name="description" content={description}/>
+<link rel="canonical" href={new URL(Astro.url.pathname,Astro.site)}/>
+<link rel="alternate" hreflang={en?'es':'en'} href={new URL(alternate,Astro.site)}/>
+<link rel="alternate" hreflang={en?'en':'es'} href={new URL(Astro.url.pathname,Astro.site)}/>
+<meta property="og:title" content={title}/><meta property="og:description" content={description}/>
+<meta property="og:image" content={new URL(og.src,Astro.site)}/><meta name="twitter:card" content="summary_large_image"/>
+<meta name="theme-color" content="#050606"/><link rel="icon" href="/icon.png"/>
+</head>
+<body>
+<header><nav class="wrap">
+<a class="logo" href={home}><img src="/icon.png" alt="" width="44" height="44"/>Inkform</a>
+<div class="links"><a href={home+'#studio'}>{en?'Tools':'Herramientas'}</a><a href={home+'#stencil'}>Stencil</a><a href={home+'#faq'}>{en?'FAQ':'Preguntas'}</a></div>
+<a href={alternate} class="lang" lang={en?'es':'en'}>{en?'ES':'EN'}</a>
+<a class="outline" href="mailto:hello@evuo.cc">{en?'Contact':'Contacto'} <span>↗</span></a>
+</nav></header>
+<main><slot/></main>
+<footer class="wrap"><strong>Inkform</strong><a href={privacy}>{en?'Privacy policy':'Política de privacidad'}</a><a href="mailto:hello@evuo.cc">hello@evuo.cc</a><small>© 2027 Coding Labs Dev</small></footer>
+</body></html>
