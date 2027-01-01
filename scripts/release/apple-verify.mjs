@@ -4,7 +4,19 @@ const root = 'apps/6855169486'
 const app = await apple(root)
 if (app.attributes.bundleId !== 'cc.evuo.inkform')
   throw Error('Unexpected bundle')
-console.log('Rights', app.attributes.contentRightsDeclaration)
+if (
+  process.env.RECORD_RIGHTS === 'true' &&
+  !app.attributes.contentRightsDeclaration
+) {
+  await apple(root, {
+    type: 'apps',
+    id: app.id,
+    attributes: {
+      contentRightsDeclaration: 'DOES_NOT_USE_THIRD_PARTY_CONTENT',
+    },
+  })
+}
+console.log('Rights', (await apple(root)).attributes.contentRightsDeclaration)
 const availability = await apple(root + '/appAvailabilityV2')
 const territories = await apple(
   'appAvailabilities/' +

@@ -1,5 +1,11 @@
 name: Verify App Store release
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      record-rights:
+        description: Record the confirmed first-party content declaration for Inkform
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -16,6 +22,7 @@ jobs:
           node-version: 24
       - name: Read current App Store release status
         env:
+          RECORD_RIGHTS: ${{ inputs.record-rights }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
