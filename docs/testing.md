@@ -67,7 +67,7 @@ A second pass inserted lettering, changed its typeface, saved a revision through
 
 On the emulator, removing the background affected the photo layer and undo removed its mask. A drawing appeared as a new history entry. The Rust transfer test interrupts a file at nine offsets, checks the receiving journal and directory after each failure and then recovers the complete file with its hidden lettering and mask.
 
-Repeat on physical Android and iOS hardware with a pressure-sensitive pen. Check transfer in both directions through a shared provider, including simultaneous revisions and unavailable files. Compare tracking under motion and occlusion. Verify real thermal output.
+Repeat on physical Android and iOS hardware with a pressure-sensitive pen. Check manual project transfer in both directions, including unavailable files and unsupported encrypted archives. Compare tracking under motion and occlusion. Verify real thermal output.
 
 ## Product acceptance targets
 

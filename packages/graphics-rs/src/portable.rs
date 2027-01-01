@@ -44,19 +44,7 @@ fn assets(data: &Value) -> Result<BTreeSet<String>> {
     Ok(files)
 }
 
-const WORK_FACTOR: u8 = 16;
-
-fn passphrase(req: &Value) -> Result<Option<&str>> {
-    match req.get("passphrase") {
-        None => Ok(None),
-        Some(Value::String(key)) if key.trim().chars().count() >= 12 && key.len() <= 1024 => {
-            Ok(Some(key))
-        }
-        _ => Err("Use a passphrase of at least 12 characters.".into()),
-    }
-}
-
-fn save(root: &Path, data: &Value, key: Option<&str>) -> Result<Value> {
+fn save(root: &Path, data: &Value) -> Result<Value> {
     let files = assets(data)?;
     let manifest = serde_json::to_vec(data)?;
     if manifest.len() > MANIFEST {
@@ -65,7 +53,7 @@ fn save(root: &Path, data: &Value, key: Option<&str>) -> Result<Value> {
     let name = format!("Inkform-{}.inkform", id());
     let path = root.join(&name);
     let mut out = fs::File::create_new(&path)?;
-    let write = |out: &mut dyn Write| -> Result<()> {
+    let result = (|| -> Result<()> {
         out.write_all(MAGIC)?;
         out.write_all(&(manifest.len() as u32).to_le_bytes())?;
         out.write_all(&manifest)?;
@@ -85,25 +73,9 @@ fn save(root: &Path, data: &Value, key: Option<&str>) -> Result<Value> {
                 return Err("Project exceeds 256 MiB".into());
             }
             out.write_all(&(len as u32).to_le_bytes())?;
-            if io::copy(&mut input, out)? != len {
+            if io::copy(&mut input, &mut out)? != len {
                 return Err("Project image changed".into());
             }
-        }
-        Ok(())
-    };
-    let result = (|| -> Result<()> {
-        if let Some(key) = key {
-            let mut recipient = age::scrypt::Recipient::new(key.to_owned().into());
-            recipient.set_work_factor(WORK_FACTOR);
-            let encryptor = age::Encryptor::with_recipients(std::iter::once(&recipient as _))?;
-            let mut stream = encryptor.wrap_output(&mut out)?;
-            write(&mut stream)?;
-            stream.finish()?;
-            if out.metadata()?.len() > LIMIT {
-                return Err("Project exceeds 256 MiB".into());
-            }
-        } else {
-            write(&mut out)?;
         }
         out.sync_all()?;
         Ok(())
@@ -121,27 +93,19 @@ fn length(input: &mut impl Read) -> Result<usize> {
     Ok(u32::from_le_bytes(bytes) as usize)
 }
 
-fn open(path: &Path, req: &Value) -> Result<Box<dyn Read>> {
+fn open(path: &Path) -> Result<fs::File> {
     let file = fs::File::open(path)?;
     if file.metadata()?.len() > LIMIT {
         return Err("Project exceeds 256 MiB".into());
     }
-    let Some(key) = passphrase(req)? else {
-        return Ok(Box::new(file));
-    };
-    let mut identity = age::scrypt::Identity::new(key.to_owned().into());
-    identity.set_max_work_factor(WORK_FACTOR);
-    let stream = age::Decryptor::new_buffered(io::BufReader::new(file))
-        .and_then(|d| d.decrypt(std::iter::once(&identity as _)))
-        .map_err(|_| "Incorrect passphrase or invalid encrypted backup.")?;
-    Ok(Box::new(stream))
+    Ok(file)
 }
 
 fn read(input: &mut impl Read) -> Result<Value> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
     if &magic == b"age-encr" {
-        return Err("Enter the backup passphrase in Sync folder.".into());
+        return Err("Encrypted files are no longer supported. Export a project file from an earlier version.".into());
     }
     if &magic != MAGIC {
         return Err("Invalid Inkform file".into());
@@ -201,12 +165,15 @@ fn restore(root: &Path, mut data: Value, input: &mut impl Read) -> Result<Value>
 }
 
 pub fn command(root: &Path, req: &Value) -> Result<Value> {
+    if req.get("passphrase").is_some() {
+        return Err("Encrypted project operations are no longer supported.".into());
+    }
     let path = root.join("incoming.inkform");
     match req["op"].as_str() {
-        Some("pack") => save(root, &req["data"], passphrase(req)?),
-        Some("inspect") => read(&mut open(&path, req)?),
+        Some("pack") => save(root, &req["data"]),
+        Some("inspect") => read(&mut open(&path)?),
         Some("unpack") => {
-            let mut input = open(&path, req)?;
+            let mut input = open(&path)?;
             let manifest = read(&mut input)?;
             if manifest != req["manifest"] {
                 return Err("Project changed. Open the file again.".into());
@@ -243,7 +210,7 @@ mod tests {
             "contrast":0,"lights":[],"layers":[layer]
         });
         let project = json!({"index":0,"version":5,"entries":[{"scene":scene}]});
-        let archive = save(&root, &project, None)?;
+        let archive = save(&root, &project)?;
         let bytes = fs::read(root.join(archive["name"].as_str().unwrap()))?;
         let journal = receiving.join("studio.json");
         fs::write(&journal, b"original")?;
@@ -278,38 +245,23 @@ mod tests {
     }
 
     #[test]
-    fn encrypted_backup_preserves_history_and_rejects_damaged_data() -> Result<()> {
+    fn legacy_encryption_requests_never_write_plaintext() -> Result<()> {
         let root = std::env::temp_dir().join(id());
         fs::create_dir_all(&root)?;
-        let ink = store(&root, &RgbaImage::from_pixel(4, 3, Rgba([55; 4])))?;
-        let scene = json!({"width":4,"height":3,"angle":[0,0],"style":"original","contrast":0,"lights":[],"layers":[{"file":ink,"x":0,"y":0,"scale":1,"rotation":0,"opacity":1,"visible":true}]});
-        let data = json!({"index":0,"version":5,"entries":[{"scene":scene},{"scene":scene}]});
-        let key = "a long unique passphrase";
-        for bad in [json!(""), json!(false), json!(null)] {
-            assert!(command(&root, &json!({"op":"pack","data":data,"passphrase":bad})).is_err());
-        }
-        let packed = command(&root, &json!({"op":"pack","data":data,"passphrase":key}))?;
+        let req = json!({"op":"pack","passphrase":"old client request"});
+        assert!(command(&root, &req)
+            .unwrap_err()
+            .to_string()
+            .contains("Encrypted"));
+        assert_eq!(fs::read_dir(&root)?.count(), 0);
         let path = root.join("incoming.inkform");
-        fs::rename(root.join(packed["name"].as_str().unwrap()), &path)?;
-        let mut bytes = fs::read(&path)?;
-        assert!(bytes.starts_with(b"age-encryption.org/v1"));
-        assert!(!bytes.windows(8).any(|w| w == MAGIC));
-        assert!(command(&root, &json!({"op":"inspect"})).is_err());
-        assert!(command(
-            &root,
-            &json!({"op":"inspect","passphrase":"the wrong passphrase"})
-        )
-        .is_err());
-        let manifest = command(&root, &json!({"op":"inspect","passphrase":key}))?;
-        assert_eq!(data, manifest);
-        let req = json!({"op":"unpack","manifest":manifest,"passphrase":key});
-        let restored = command(&root, &req)?;
-        assert_eq!(restored["entries"].as_array().unwrap().len(), 2);
-        let count = fs::read_dir(&root)?.count();
-        *bytes.last_mut().unwrap() ^= 1;
+        let bytes = b"age-encryption.org/v1";
         fs::write(&path, bytes)?;
-        assert!(command(&root, &req).is_err());
-        assert_eq!(fs::read_dir(&root)?.count(), count);
+        assert!(command(&root, &json!({"op":"inspect"}))
+            .unwrap_err()
+            .to_string()
+            .contains("Encrypted"));
+        assert_eq!(fs::read(path)?, bytes);
         fs::remove_dir_all(root)?;
         Ok(())
     }
@@ -323,7 +275,7 @@ mod tests {
         let mask = store(&a, &RgbaImage::from_pixel(4, 3, Rgba([97; 4])))?;
         let scene = json!({"width":4,"height":3,"angle":[0,0],"style":"original","contrast":0,"lights":[],"layers":[{"file":ink,"mask":mask,"x":0,"y":0,"scale":1,"rotation":0,"opacity":1,"visible":true}]});
         let project = json!({"index":0,"version":5,"entries":[{"scene":scene},{"scene":scene}]});
-        let name = save(&a, &project, None)?;
+        let name = save(&a, &project)?;
         let path = b.join("incoming.inkform");
         fs::rename(a.join(name["name"].as_str().unwrap()), &path)?;
         let manifest = command(&b, &json!({"op":"inspect"}))?;

@@ -6,6 +6,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    true
+    UserDefaults.standard.removeObject(forKey: "InkformSyncFolderBookmark")
+    return true
   }
 }

@@ -56,7 +56,6 @@ import {
   saveFile,
   keepCanvas,
 } from './studio-menu'
-import { SyncSheet, useAutoSync } from './sync-sheet'
 import { Timelapse } from './timelapse'
 import { Angle, BrushTools, Layers, Lighting, Tool, Toolbar } from './tools'
 import { WrapPanel } from './wrap-panel'
@@ -72,11 +71,10 @@ export default function Editor({
 }) {
   const { t } = useLocale()
   const [sheet, show] = useState<
-    'body' | 'menu' | 'library' | 'lettering' | 'live' | 'sync' | 'editText'
+    'body' | 'menu' | 'library' | 'lettering' | 'live' | 'editText'
   >()
   const close = () => show(undefined)
   const [project, setProject] = useState(studio)
-  const autoSync = useAutoSync(project)
   const [tool, setTool] = useState<Tool>('light')
   const [collapsed, setCollapsed] = useState(false)
   function choose(next: Tool) {
@@ -157,7 +155,6 @@ export default function Editor({
     }
   }
   function load(next: Studio) {
-    autoSync.stop()
     preview()
     setProject(next)
     paint(cleanBrush)
@@ -184,12 +181,7 @@ export default function Editor({
     choose('layers')
   }
   function perform(action: StudioAction) {
-    if (
-      action === 'body' ||
-      action === 'library' ||
-      action === 'lettering' ||
-      action === 'sync'
-    )
+    if (action === 'body' || action === 'library' || action === 'lettering')
       return show(action)
     close()
     if (action === 'upscale') {
@@ -553,14 +545,6 @@ export default function Editor({
         <StudioMenu scene={base} close={close} perform={perform} />
       )}
       {sheet === 'body' && <BodyPreview scene={base} close={close} />}
-      {sheet === 'sync' && (
-        <SyncSheet
-          autoSync={autoSync}
-          project={project}
-          load={load}
-          close={close}
-        />
-      )}
       {sheet === 'library' && (
         <Library project={project} root={root} load={load} close={close} />
       )}

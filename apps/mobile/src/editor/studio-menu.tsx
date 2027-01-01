@@ -9,7 +9,6 @@ import { languageNames } from '@inkform/i18n'
 import { palette } from '@inkform/theme'
 import Expand from 'lucide-react-native/icons/expand'
 import FolderOpen from 'lucide-react-native/icons/folder-open'
-import FolderSync from 'lucide-react-native/icons/folder-sync'
 import ImagePlus from 'lucide-react-native/icons/image-plus'
 import Languages from 'lucide-react-native/icons/languages'
 import Layers from 'lucide-react-native/icons/layers'
@@ -44,9 +43,6 @@ export async function keepCanvas(project: Studio, name: string) {
 
 export async function openFile() {
   if (!(await NativeModules.InkDocuments.open())) return undefined
-  return restoreIncoming()
-}
-export async function restoreIncoming() {
   try {
     const manifest = await run('inspect')
     decodeStudio(manifest)
@@ -72,7 +68,6 @@ export type StudioAction =
   | 'lettering'
   | 'open'
   | 'save'
-  | 'sync'
   | 'upscale'
 export function StudioMenu({
   close,
@@ -102,7 +97,6 @@ export function StudioMenu({
       size ? t('Upscale · {size} px', { size }) : 'At maximum resolution',
       Expand,
     ],
-    ['sync', 'Sync folder', FolderSync],
     ['open', 'Open project file', FolderOpen],
     ['body', '3D body preview', Layers],
     ['importPsd', 'Import layered PSD', FolderOpen],
@@ -182,8 +176,8 @@ export function StudioMenu({
                     )
                   } else if (action === 'save') {
                     Alert.alert(
-                      'Project backup',
-                      'The project includes every image and undo step. Only share it with people you trust.',
+                      'Save project file',
+                      'This unencrypted project includes every image and undo step. Only share it with people you trust.',
                       [
                         { text: 'Cancel', style: 'cancel' },
                         { text: 'Continue', onPress: () => perform(action) },

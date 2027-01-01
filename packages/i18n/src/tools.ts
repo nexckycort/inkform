@@ -15,10 +15,9 @@ export const tools = {
   'Change language': 'Cambiar idioma',
   'Save a recovery copy': 'Guardar copia de recuperación',
   'Preparing project': 'Preparando proyecto',
-  'Project backup': 'Copia del proyecto',
   'Add photo': 'Añadir foto',
-  'The project includes every image and undo step. Only share it with people you trust.':
-    'El proyecto incluye todas las imágenes y el historial de cambios. Compártelo solo con personas de confianza.',
+  'This unencrypted project includes every image and undo step. Only share it with people you trust.':
+    'Este proyecto sin cifrar incluye todas las imágenes y el historial de cambios. Compártelo solo con personas de confianza.',
   'Unsupported language': 'Idioma no compatible',
   'Remove background': 'Quitar fondo',
   'Keep object': 'Conservar objeto',

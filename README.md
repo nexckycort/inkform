@@ -17,7 +17,7 @@ All editing runs on your device. No account, credits or server setup is required
 - **Upscale** shows the target resolution before you confirm. It sharpens the visible composition and enlarges it up to 2×, with a maximum long edge of 4096 pixels. This combines visible layers into one image. Undo restores the original layers. Interpolation cannot recover missing detail.
 
 - Open **Studio → Projects & clients** to save a version, duplicate a design, organize flash, add an appointment or prepare a quote. The [library guide](docs/library.md) covers local approvals and client history.
-- Save or open a portable project with all its source images, masks, editable lettering and undo steps. **Sync folder** lets two devices exchange revisions using a folder that both can access. You can save a passphrase-encrypted backup or opt in to encrypted revisions after 30 seconds of inactivity for the current canvas session. Restoring a revision is manual. See [project files](docs/portable.md).
+- Save or open an editable [project file](docs/portable.md) with source images, masks, lettering and undo history. Transfer files manually using the system file picker.
 - **Add lettering** places text on a transparent layer. Select that layer and choose **Edit lettering** to change the font or words. See [native output](docs/output.md).
 - **Brush → Mask** hides and reveals pixels on one layer. Choose [AI cutout](docs/local-cutout.md) to isolate a prominent subject locally. For plain backgrounds, use **Remove background**. For a specific object, paint it and choose **Keep object**. Color tolerance applies to the two color-based tools. Check fine lines before exporting.
 - **Brush → Draw** provides pen, pencil and shading tips, with stylus pressure where available. Retouch a stencil on a separate correction layer. The stencil settings remain editable. Brush settings include smoothing, pressure response, stylus-only drawing and shareable presets.
@@ -25,7 +25,7 @@ All editing runs on your device. No account, credits or server setup is required
 
 ## Organize, preview and share
 
-- **Layers → Layer options** supports multiple selection, group movement, position locks, and seven blend modes. A reference stays visible for tracing but is excluded from artwork exports. Project backups retain reference images.
+- **Layers → Layer options** supports multiple selection, group movement, position locks, and seven blend modes. A reference stays visible for tracing but is excluded from artwork exports. Project files retain reference images.
 - **Separate subject and background** runs the bundled U²-NetP model on the active layer. The resulting two layers share the original source and use complementary masks. This preserves previous masking. Moving the subject reveals a hole in the background. The model cannot reconstruct concealed detail. See the [offline model review](docs/free-ai.md).
 - **Studio → 3D body preview** applies the visible ink to an arm, calf or torso mesh. Drag to rotate it or choose **360° sleeve**. Skia draws the textured geometry. These are generic models without physical measurements.
 - **Studio → Import layered PSD** accepts 8-bit RGB raster documents with up to 12 layers and a 4096 px long edge. PSD export includes hidden artwork and omits references. Effects are rasterized per layer and can look different when recombined. Save a native project for editable adjustments.
