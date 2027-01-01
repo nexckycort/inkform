@@ -16,7 +16,7 @@ pub fn export(root: &Path, req: &Value) -> Result<Value> {
         .as_array()
         .filter(|a| (2..=60).contains(&a.len()))
         .ok_or("Choose between 2 and 60 history steps")?;
-    let scenes = frames
+    let mut scenes = frames
         .iter()
         .map(Scene::deserialize)
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -25,6 +25,17 @@ pub fn export(root: &Path, req: &Value) -> Result<Value> {
         .map(|scene| scene.dimensions(EDGE))
         .collect::<Result<Vec<_>>>()?;
     let size = *sizes.last().unwrap();
+    let references = scenes
+        .iter()
+        .flat_map(|scene| &scene.layers)
+        .filter(|layer| layer.reference)
+        .map(|layer| layer.file.clone())
+        .collect::<std::collections::HashSet<_>>();
+    for scene in &mut scenes {
+        scene
+            .layers
+            .retain(|layer| !references.contains(&layer.file));
+    }
     let path = root.join(format!("Inkform-timelapse-{}.png", id()));
     let output = BufWriter::new(fs::File::create_new(&path)?);
     if let Err(error) = encode(output, root, size, &scenes, &sizes) {
@@ -134,7 +145,14 @@ mod tests {
         let blue = Rgba([0, 0, 255, 255]);
         let a = crate::store(&root, &RgbaImage::from_pixel(4, 2, red))?;
         let b = crate::store(&root, &RgbaImage::from_pixel(4, 4, blue))?;
-        let frames = [scene(&a, 4, 2), scene(&b, 4, 4), scene(&a, 4, 4)];
+        let mut frames = [scene(&a, 4, 2), scene(&b, 4, 4), scene(&a, 4, 4)];
+        let mut photo = scene("private.png", 4, 4)["layers"][0].take();
+        frames[0]["layers"]
+            .as_array_mut()
+            .unwrap()
+            .push(photo.clone());
+        photo["reference"] = json!(true);
+        frames[2]["layers"].as_array_mut().unwrap().push(photo);
         let response = crate::command(
             &root,
             &json!({"op":"timelapse","frames":frames}).to_string(),

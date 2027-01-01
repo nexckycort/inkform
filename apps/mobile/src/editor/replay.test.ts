@@ -21,3 +21,20 @@ test('replay follows the saved editing branch without changing undo or redo', ()
   expect(undo.entries).toHaveLength(3)
   expect(undo.index).toBe(1)
 })
+
+test('marking a photo as a reference hides it in earlier frames too', () => {
+  const start = initial({ width: 200, height: 300, file: 'photo.png' })
+  const original = start.entries[0].scene
+  const photo = original.layers[0]
+  const design = { ...photo, file: 'ink.png' }
+  const saved = commit(
+    start,
+    { ...original, layers: [{ ...photo, reference: true }, design] },
+    'Reference'
+  )
+  expect(replayFrames(saved).map((frame) => frame.layers)).toEqual([
+    [],
+    [design],
+  ])
+  expect(original.layers).toEqual([photo])
+})

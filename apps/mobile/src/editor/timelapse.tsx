@@ -1,5 +1,5 @@
 import type { Studio } from '@inkform/core'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { View, useWindowDimensions } from 'react-native'
 import { InkCanvas, run } from '../../modules/inkform-engine/src'
 import { Button, s } from '../components/ui'
@@ -14,6 +14,7 @@ type Props = {
 
 export function Timelapse({ project, close, task }: Props) {
   const [step, setStep] = useState<number>()
+  const frames = useMemo(() => replayFrames(project), [project])
   const { width, height } = useWindowDimensions()
   useEffect(() => {
     if (step === undefined) return undefined
@@ -39,7 +40,7 @@ export function Timelapse({ project, close, task }: Props) {
             close()
             void task('Exporting time-lapse', async () => {
               const { path } = await run('timelapse', {
-                frames: replayFrames(project),
+                frames,
               })
               const { default: Share } = await import('react-native-share')
               await Share.open({
@@ -54,7 +55,7 @@ export function Timelapse({ project, close, task }: Props) {
     )
   }
 
-  const scene = step === undefined ? undefined : project.entries[step]?.scene
+  const scene = step === undefined ? undefined : frames[step]
   const scale = scene
     ? Math.min(
         (width - 80) / scene.width,
