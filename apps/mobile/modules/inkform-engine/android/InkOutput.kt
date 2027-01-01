@@ -55,8 +55,22 @@ internal class InkOutput(private val context: ReactApplicationContext) :
         }
     }
 
+    private val fonts = LetteringFonts(context)
+
+    override fun invalidate() {
+        fonts.close()
+        super.invalidate()
+    }
+
     @ReactMethod
-    fun lettering(text: String, font: String, promise: Promise) {
+    fun importFont(promise: Promise) = fonts.pick(promise)
+
+    @ReactMethod
+    fun localFonts(promise: Promise) = fonts.list(promise)
+
+    @ReactMethod
+    fun lettering(text: String, font: String, tracking: Double, curve: Double, warp: Double,
+                  preview: Boolean, promise: Promise) {
         Engine.commands.execute {
             try {
                 require(text.isNotBlank() && text.length <= 80 && text.lines().size <= 4) {
@@ -64,10 +78,16 @@ internal class InkOutput(private val context: ReactApplicationContext) :
                 }
                 val file = File.createTempFile("lettering-", ".png", context.cacheDir)
                 try {
-                    drawLetters(text, font, file)
-                    val request = JSONObject().put("op", "import").put("path", file.path)
+                    require(tracking in -1.0..1.0)
+                    drawLetters(text, fonts.face(font), tracking.toFloat(), preview, file)
+                    val request = JSONObject().put("op", "lettering").put("path", file.path)
+                        .put("curve", curve).put("warp", warp).put("preview", preview)
                     val result = JSONObject(Engine.command(Engine.root(context).path, request.toString()))
                     if (result.has("error")) error(result.getString("error"))
+                    if (preview) {
+                        promise.resolve(android.net.Uri.fromFile(File(result.getString("path"))).toString())
+                        return@execute
+                    }
                     promise.resolve(Arguments.createMap().apply {
                         putString("file", result.getString("file"))
                         putInt("width", result.getInt("width"))
@@ -117,9 +137,10 @@ internal class InkOutput(private val context: ReactApplicationContext) :
     }
 }
 
-private fun drawLetters(text: String, font: String, file: File) {
+private fun drawLetters(text: String, font: Typeface, tracking: Float, preview: Boolean, file: File) {
     val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-        typeface = Typeface.create(font, Typeface.NORMAL)
+        typeface = font
+        letterSpacing = tracking * if (tracking < 0) 0.12f else 0.5f
         textSize = 256f
         color = Color.BLACK
     }
@@ -131,7 +152,7 @@ private fun drawLetters(text: String, font: String, file: File) {
     val margin = paint.textSize * 0.3f
     val width = layout.width + 2 * margin
     val height = layout.height + 2 * margin
-    val scale = minOf(3072f / width, 1536f / height)
+    val scale = minOf(3072f / width, 1536f / height) / if (preview) 4f else 1f
     val bitmap = Bitmap.createBitmap(
         ceil(width * scale).toInt().coerceAtMost(3072),
         ceil(height * scale).toInt().coerceAtMost(1536),

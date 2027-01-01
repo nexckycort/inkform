@@ -5,7 +5,7 @@ import {
 } from '@inkform/core'
 import { palette, spacing } from '@inkform/theme'
 import X from 'lucide-react-native/icons/x'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   KeyboardAvoidingView,
   Modal,
@@ -13,12 +13,13 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text as LetteringPreview,
+  Image,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Button, s, Title } from '../components/ui'
+import { Button, Range, s, Title } from '../components/ui'
 import { Alert, Pressable, Text, TextInput, useLocale } from '../locale'
+import { letteringPreview } from './lettering-preview'
 
 const fonts = [
   ['Script', 'SnellRoundhand', 'cursive'],
@@ -29,6 +30,27 @@ const fonts = [
   ['Narrow', 'AvenirNextCondensed-Medium', 'sans-serif-condensed'],
 ] as const
 const family = Platform.OS === 'ios' ? 1 : 2
+
+type LocalFont = { id: string; name: string }
+const output: {
+  localFonts: () => Promise<LocalFont[]>
+  importFont: () => Promise<string | null>
+  lettering: (
+    text: string,
+    font: string,
+    tracking: number,
+    curve: number,
+    warp: number,
+    preview: boolean
+  ) => Promise<unknown>
+} = NativeModules.InkOutput
+
+const controls = [
+  ['curve', 'Curve'],
+  ['tracking', 'Tracking'],
+  ['warp', 'Warp'],
+] as const
+const flat = { curve: 0, tracking: 0, warp: 0 }
 
 type Props = {
   masked: boolean
@@ -44,22 +66,88 @@ export function Lettering({ add, close, initial, masked }: Props) {
   const [font, setFont] = useState<(typeof fonts)[number]>(
     fonts.find((f) => f[0] === initial?.font) ?? fonts[0]
   )
-  const [busy, setBusy] = useState(false)
+  const originalId = initial?.font === 'Local' ? initial.fontId : undefined
+  const [fontId, selectLocal] = useState(originalId)
+  const [local, setLocal] = useState<LocalFont[]>()
+  const [settings, adjust] = useState({
+    curve: initial?.curve ?? 0,
+    tracking: initial?.tracking ?? 0,
+    warp: initial?.warp ?? 0,
+  })
+  const { curve, tracking, warp } = settings
+  const [uri, show] = useState<string | null>()
+  const [preview] = useState(() => letteringPreview(show))
+  const [picking, pick] = useState(false)
+  const [saving, save] = useState(false)
+  const busy = picking || saving
+  const missing = !!fontId && !!local && !local.some((f) => f.id === fontId)
+  const face = fontId ? 'local:' + fontId : font[family]
   const value = text.trim().replace(/\r\n?|[\u2028\u2029]/g, '\n')
   const lines = value.split('\n').length
-  const valid = !!value && value.length <= 80 && lines <= 4
-  async function submit() {
-    if (busy || !valid) return
-    setBusy(true)
+  const valid = !!value && value.length <= 80 && lines <= 4 && !missing
+  const unchanged =
+    initial?.text === value &&
+    (fontId ? originalId === fontId : initial.font === font[0]) &&
+    controls.every(([key]) => (initial[key] ?? 0) === settings[key])
+  const sample = lines > 4 || missing ? '' : value || t('Love')
+  useEffect(() => {
+    let active = true
+    void output.localFonts().then(
+      (available) => {
+        if (active) setLocal(available)
+      },
+      () => {
+        if (active) setLocal([])
+      }
+    )
+    return () => {
+      active = false
+    }
+  }, [])
+  useEffect(() => () => preview.cancel(), [preview])
+  useEffect(() => {
+    if (!sample || busy) {
+      preview.cancel()
+      return
+    }
+    void preview.request(() =>
+      output.lettering(sample, face, tracking, curve, warp, true)
+    )
+  }, [sample, face, tracking, curve, warp, busy, preview])
+
+  async function importFont() {
+    pick(true)
     try {
-      const image: unknown = await NativeModules.InkOutput.lettering(
+      const id = await output.importFont()
+      if (!id) return
+      setLocal(await output.localFonts())
+      selectLocal(id)
+    } catch {
+      Alert.alert('Import font', 'Choose a valid TTF or OTF file up to 16 MiB.')
+    } finally {
+      pick(false)
+    }
+  }
+
+  async function submit() {
+    if (busy || !valid || unchanged) return
+    save(true)
+    try {
+      const image = await output.lettering(
         value,
-        font[family]
+        face,
+        tracking,
+        curve,
+        warp,
+        false
       )
-      add(engineDecoders.import(image), { text: value, font: font[0] })
+      const spec: LetteringSpec = fontId
+        ? { text: value, font: 'Local', fontId, ...settings }
+        : { text: value, font: font[0], ...settings }
+      add(engineDecoders.lettering(image), spec)
       close()
     } catch (error) {
-      setBusy(false)
+      save(false)
       Alert.alert(
         'Lettering',
         error instanceof Error ? error.message : 'Could not create lettering.'
@@ -117,24 +205,55 @@ export function Lettering({ add, close, initial, masked }: Props) {
               autoCorrect={false}
             />
             <View style={[s.center, styles.preview]}>
-              <LetteringPreview
-                style={[styles.ink, { fontFamily: font[family] }]}
-                adjustsFontSizeToFit
-                numberOfLines={Math.min(lines, 4)}
-              >
-                {value || t('Love')}
-              </LetteringPreview>
+              {missing || lines > 4 || uri === null ? (
+                <Text style={styles.warning}>
+                  {missing
+                    ? 'Import the original font or select another.'
+                    : lines > 4
+                      ? 'Use up to four lines.'
+                      : 'Could not preview lettering.'}
+                </Text>
+              ) : uri ? (
+                <Image
+                  source={{ uri }}
+                  resizeMode='contain'
+                  style={styles.ink}
+                  accessibilityLabel={sample}
+                />
+              ) : null}
+            </View>
+            <View pointerEvents={busy ? 'none' : 'auto'}>
+              {controls.map(([key, label]) => {
+                const update = (v: number) =>
+                  adjust((current) => ({
+                    ...current,
+                    [key]: Math.round(v * 100) / 100,
+                  }))
+                return (
+                  <Range
+                    key={key}
+                    label={label}
+                    min={-1}
+                    value={settings[key]}
+                    update={update}
+                    end={update}
+                  />
+                )
+              })}
             </View>
             <View style={styles.grid}>
               {fonts.map((choice) => {
-                const selected = choice === font
+                const selected = !fontId && choice === font
                 return (
                   <Pressable
                     key={choice[0]}
                     accessibilityRole='button'
                     accessibilityState={{ selected, disabled: busy }}
                     disabled={busy}
-                    onPress={() => setFont(choice)}
+                    onPress={() => {
+                      selectLocal(undefined)
+                      setFont(choice)
+                    }}
                     style={[s.button, styles.choice, selected && styles.active]}
                   >
                     <Text
@@ -152,27 +271,52 @@ export function Lettering({ add, close, initial, masked }: Props) {
                 )
               })}
             </View>
-            <Text style={[s.small, lines > 4 && styles.warning]}>
-              {lines > 4
-                ? 'Use up to four lines.'
-                : masked
-                  ? 'Changing text clears its mask. Undo restores both.'
-                  : 'Edit this text later from Layers.'}
+            {local?.length ? (
+              <ScrollView
+                horizontal
+                keyboardShouldPersistTaps='handled'
+                contentContainerStyle={styles.local}
+              >
+                {local.map((item) => (
+                  <Button
+                    key={item.id}
+                    literal
+                    label={item.name}
+                    active={fontId === item.id}
+                    disabled={busy}
+                    onPress={() => selectLocal(item.id)}
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
+            <View style={s.row}>
+              <Button
+                label='Import font'
+                disabled={busy || !local}
+                onPress={() => void importFont()}
+              />
+              <Button
+                label='Reset lettering'
+                disabled={busy || (!curve && !tracking && !warp)}
+                onPress={() => adjust(flat)}
+              />
+            </View>
+            <Text style={s.small}>Fonts stay on this device.</Text>
+            <Text style={s.small}>
+              {masked
+                ? 'Changing text clears its mask. Undo restores both.'
+                : 'Edit this text later from Layers.'}
             </Text>
             <Button
               label={
-                busy
+                saving
                   ? 'Creating lettering…'
                   : initial
                     ? 'Update lettering'
                     : 'Add lettering'
               }
               variant='primary'
-              disabled={
-                busy ||
-                !valid ||
-                (initial?.text === value && initial.font === font[0])
-              }
+              disabled={busy || !valid || unchanged}
               onPress={() => void submit()}
             />
           </ScrollView>
@@ -200,7 +344,8 @@ const styles = StyleSheet.create({
     backgroundColor: palette.white,
     borderRadius: 12,
   },
-  ink: { fontSize: 56, textAlign: 'center', color: palette.black },
+  ink: { width: '100%', height: '100%' },
+  local: { gap: spacing.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   choice: {
     minHeight: 46,
