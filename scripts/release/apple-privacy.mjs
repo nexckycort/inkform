@@ -1,31 +1,4 @@
-import { sign } from 'node:crypto'
-
-const { ASC_KEY_ID: kid, ASC_ISSUER_ID: iss, ASC_API_KEY_P8: key } = process.env
-const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
-const iat = Math.floor(Date.now() / 1000)
-const payload = [
-  encode({ alg: 'ES256', kid, typ: 'JWT' }),
-  encode({ iss, iat, exp: iat + 600, aud: 'appstoreconnect-v1' }),
-].join('.')
-const signature = sign('sha256', Buffer.from(payload), {
-  key,
-  dsaEncoding: 'ieee-p1363',
-}).toString('base64url')
-
-async function apple(path, data) {
-  const response = await fetch('https://api.appstoreconnect.apple.com/v1/' + path, {
-    method: data ? 'PATCH' : 'GET',
-    headers: {
-      authorization: 'Bearer ' + payload + '.' + signature,
-      'content-type': 'application/json',
-    },
-    body: data && JSON.stringify({ data }),
-  })
-  const result = await response.json()
-  if (!response.ok) throw new Error(JSON.stringify(result.errors))
-  if (result.links?.next) throw new Error('Unexpected pagination')
-  return result.data
-}
+import { apple } from './apple-client.mjs'
 
 const bundle = 'cc.evuo.inkform'
 const apps = await apple('apps?filter[bundleId]=' + bundle)
