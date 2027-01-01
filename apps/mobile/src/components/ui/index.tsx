@@ -317,8 +317,8 @@ export function Orb({
           >
             <Stop offset='0' stopColor={palette.white} />
             <Stop offset='0.22' stopColor={color} />
-            <Stop offset='.56' stopColor={color} stopOpacity='.62' />
-            <Stop offset='.86' stopColor={palette.sphere} />
+            <Stop offset={0.56} stopColor={color} stopOpacity={0.62} />
+            <Stop offset={0.86} stopColor={palette.sphere} />
             <Stop offset='1' stopColor={palette.shadow} />
           </RadialGradient>
         </Defs>

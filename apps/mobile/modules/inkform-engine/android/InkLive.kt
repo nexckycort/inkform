@@ -76,6 +76,7 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(path, options)
                 options.inJustDecodeBounds = false
+                options.inSampleSize = 1
                 while (max(options.outWidth, options.outHeight) / options.inSampleSize > 1536)
                     options.inSampleSize *= 2
                 BitmapFactory.decodeFile(path, options)
