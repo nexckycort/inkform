@@ -1,0 +1,57 @@
+name: App Store screenshots
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: pnpm install --frozen-lockfile
+      - run: rustup target add aarch64-apple-ios-sim x86_64-apple-ios
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          working-directory: apps/mobile
+          bundler-cache: true
+      - name: Install pods
+        working-directory: apps/mobile/ios
+        run: bundle exec pod install
+      - name: Capture the editor on iPhone and iPad
+        working-directory: apps/mobile/ios
+        run: |
+          xcrun simctl list devices available
+          arch=$(uname -m)
+          xcodebuild -quiet -workspace Inkform.xcworkspace -scheme Inkform \
+            -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/Inkform" ARCHS="$arch" ONLY_ACTIVE_ARCH=YES build
+          app="$RUNNER_TEMP/Inkform/Build/Products/Release-iphonesimulator/Inkform.app"
+          mkdir -p "$RUNNER_TEMP/screens"
+          capture() {
+            udid=$(xcrun simctl list devices available -j | jq -er --arg pattern "$1" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name|test($pattern))][0].udid')
+            xcrun simctl boot "$udid"
+            xcrun simctl bootstatus "$udid" -b
+            xcrun simctl install "$udid" "$app"
+            xcrun simctl launch "$udid" cc.evuo.inkform -AppleLanguages '(es)' -AppleLocale es_MX
+            sleep 16
+            xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/screens/$2.png"
+            sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/screens/$2.png"
+            xcrun simctl shutdown "$udid"
+          }
+          capture 'iPhone (16|17|18) Pro Max' APP_IPHONE_67
+          capture 'iPad Pro 13-inch' APP_IPAD_PRO_3GEN_129
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkform-screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 7
