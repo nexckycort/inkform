@@ -84,6 +84,7 @@ type Action = {
   icon?: LucideIcon
   label: string
   onPress: () => void
+  onLongPress?: () => void
   active?: boolean
   disabled?: boolean
   style?: StyleProp<ViewStyle>
@@ -93,6 +94,7 @@ export function Button({
   icon: Icon,
   label,
   onPress,
+  onLongPress,
   disabled,
   active,
   style,
@@ -105,7 +107,9 @@ export function Button({
     <Pressable
       accessibilityRole='button'
       accessibilityLabel={label}
+      accessibilityState={{ selected: active, disabled }}
       disabled={disabled}
+      onLongPress={onLongPress}
       onPress={onPress}
       hitSlop={4}
       style={({ pressed }) => [

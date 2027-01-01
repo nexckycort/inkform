@@ -58,7 +58,7 @@ export function Targets({
           const active = selected === i
           return (
             <Pressable
-              key={layer.file}
+              key={layer.file + '-' + i}
               accessibilityRole='button'
               accessibilityLabel={'Layer ' + (i + 1) + ', ' + layer.name}
               accessibilityState={{

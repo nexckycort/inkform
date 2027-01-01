@@ -16,14 +16,17 @@ import ArrowDown from 'lucide-react-native/icons/arrow-down'
 import ArrowUp from 'lucide-react-native/icons/arrow-up'
 import Box from 'lucide-react-native/icons/box'
 import Brush from 'lucide-react-native/icons/brush'
+import Copy from 'lucide-react-native/icons/copy'
 import Eraser from 'lucide-react-native/icons/eraser'
 import Eye from 'lucide-react-native/icons/eye'
 import EyeOff from 'lucide-react-native/icons/eye-off'
+import FlipHorizontal from 'lucide-react-native/icons/flip-horizontal'
 import Layers3 from 'lucide-react-native/icons/layers-3'
 import Paintbrush from 'lucide-react-native/icons/paintbrush'
 import Palette from 'lucide-react-native/icons/palette'
 import Plus from 'lucide-react-native/icons/plus'
 import Power from 'lucide-react-native/icons/power'
+import Scan from 'lucide-react-native/icons/scan'
 import Scissors from 'lucide-react-native/icons/scissors'
 import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
 import Sparkles from 'lucide-react-native/icons/sparkles'
@@ -349,51 +352,12 @@ export function Angle({
     </View>
   )
 }
-export function Looks({ base, draft, preview, apply }: Edits) {
-  const scene = useDraft(draft) ?? base
-  const set = (contrast: number) => apply({ ...scene, contrast }, 'Contrast')
-  return (
-    <View style={s.panel}>
-      <Title
-        text='Style'
-        reset={() =>
-          apply({ ...scene, style: 'original', contrast: 0 }, 'No filter')
-        }
-      />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={s.row}
-      >
-        {Object.entries({
-          original: 'Original',
-          graphite: 'Graphite',
-          noir: 'Black',
-          stencil: 'Stencil',
-        }).map(([style, label]) => (
-          <Button
-            key={style}
-            label={label}
-            active={scene.style === style}
-            onPress={() => apply({ ...scene, style }, label)}
-          />
-        ))}
-      </ScrollView>
-      <Range
-        label='Contrast'
-        value={scene.contrast}
-        min={-0.7}
-        update={(contrast) => preview({ ...scene, contrast })}
-        end={set}
-      />
-    </View>
-  )
-}
 type LayerProps = Edits & {
   root: string
   index: number
   select: (i: number) => void
   add: () => void
+  tryPhoto: () => void
   split: () => void
 }
 export function Layers({
@@ -405,10 +369,13 @@ export function Layers({
   index,
   select,
   add,
+  tryPhoto,
   split,
 }: LayerProps) {
   const scene = useDraft(draft) ?? base
-  const [param, setParam] = useState<'scale' | 'rotation' | 'opacity'>('scale')
+  const [param, setParam] = useState<
+    'scale' | 'rotation' | 'opacity' | 'x' | 'y'
+  >('scale')
   const layers = scene.layers
   const current = layers[index]!
   const change = (patch: Partial<Layer>) => ({
@@ -425,8 +392,40 @@ export function Layers({
   return (
     <View style={s.panel}>
       <Title text='Layers'>
-        <View style={s.row}>
-          <Button label='Split' icon={Scissors} onPress={split} />
+        <View style={[s.row, { gap: 3 }]}>
+          <Button
+            variant='icon'
+            label='Raise'
+            icon={ArrowUp}
+            disabled={index === layers.length - 1}
+            onPress={() => reorder(index + 1)}
+          />
+          <Button
+            variant='icon'
+            label='Lower'
+            icon={ArrowDown}
+            disabled={!index}
+            onPress={() => reorder(index - 1)}
+          />
+          <Button
+            variant='icon'
+            label='Delete layer'
+            icon={Trash2}
+            disabled={layers.length === 1}
+            onPress={() => {
+              select(0)
+              apply(
+                { ...scene, layers: layers.filter((_, i) => i !== index) },
+                'Delete layer'
+              )
+            }}
+          />
+          <Button
+            label='Split'
+            variant='icon'
+            icon={Scissors}
+            onPress={split}
+          />
           <Button
             label='Add'
             icon={Plus}
@@ -442,7 +441,7 @@ export function Layers({
       >
         {layers.map((l, i) => (
           <Pressable
-            key={l.file}
+            key={l.file + '-' + i}
             style={[
               s.button,
               { paddingHorizontal: 6 },
@@ -480,48 +479,77 @@ export function Layers({
         ))}
       </ScrollView>
       <View style={s.spread}>
-        {(['scale', 'rotation', 'opacity'] as const).map((p, i) => (
+        <Button
+          label='Try on photo'
+          style={{ paddingHorizontal: 8 }}
+          onPress={tryPhoto}
+        />
+        <Button
+          label='Ink on skin'
+          style={{ paddingHorizontal: 8 }}
+          disabled={!index && !current.ink}
+          active={current.ink}
+          onPress={() => apply(change({ ink: !current.ink }), 'Ink on skin')}
+        />
+        <Button
+          variant='icon'
+          icon={FlipHorizontal}
+          label='Mirror layer'
+          active={current.flip}
+          onPress={() => apply(change({ flip: !current.flip }), 'Mirror layer')}
+        />
+        <Button
+          variant='icon'
+          icon={Scan}
+          label='Center layer'
+          onPress={() => apply(change({ x: 0, y: 0 }), 'Center layer')}
+        />
+      </View>
+      <View style={s.spread}>
+        {(['scale', 'rotation', 'opacity', 'x', 'y'] as const).map((p, i) => (
           <Button
             key={p}
             style={{ paddingHorizontal: 7 }}
-            label={['Scale', 'Rotate', 'Opacity'][i]!}
+            label={['Scale', 'Rotate', 'Opacity', 'X', 'Y'][i]!}
             active={param === p}
             onPress={() => setParam(p)}
           />
         ))}
         <Button
           variant='icon'
-          label='Raise'
-          icon={ArrowUp}
-          disabled={index === layers.length - 1}
-          onPress={() => reorder(index + 1)}
-        />
-        <Button
-          variant='icon'
-          label='Lower'
-          icon={ArrowDown}
-          disabled={!index}
-          onPress={() => reorder(index - 1)}
-        />
-        <Button
-          variant='icon'
-          label='Delete layer'
-          icon={Trash2}
-          disabled={layers.length === 1}
+          label='Duplicate layer'
+          icon={Copy}
+          disabled={layers.length >= 12}
           onPress={() => {
-            select(0)
-            apply(
-              { ...scene, layers: layers.filter((_, i) => i !== index) },
-              'Delete layer'
-            )
+            const list = layers.slice()
+            list.splice(index + 1, 0, {
+              ...current,
+              name: 'Copy ' + (layers.length + 1),
+            })
+            apply({ ...scene, layers: list }, 'Duplicate layer')
+            select(index + 1)
           }}
         />
       </View>
       <Range
         key={param}
-        label='Drag layer'
+        label={
+          param === 'x'
+            ? 'Horizontal'
+            : param === 'y'
+              ? 'Vertical'
+              : 'Drag layer'
+        }
         value={current[param]}
-        min={param === 'scale' ? 0.1 : param === 'rotation' ? -180 : 0}
+        min={
+          param === 'scale'
+            ? 0.1
+            : param === 'rotation'
+              ? -180
+              : param === 'opacity'
+                ? 0
+                : -1
+        }
         max={param === 'scale' ? 3 : param === 'rotation' ? 180 : 1}
         factor={param === 'rotation' ? 1 : 100}
         unit={param === 'rotation' ? '°' : '%'}
@@ -533,10 +561,14 @@ export function Layers({
 }
 export type BrushState = { strokes: Stroke[]; brush: number; restore: boolean }
 export function BrushTools({
+  sizes,
+  bookmark,
   value,
   change,
   process,
 }: {
+  sizes: number[]
+  bookmark: (i: number) => void
   value: BrushState
   change: (patch: Partial<BrushState>) => void
   process: (op: 'cut' | 'erase') => void
@@ -577,6 +609,19 @@ export function BrushTools({
         update={(v) => change({ brush: v })}
         end={(v) => change({ brush: v })}
       />
+      <View style={[s.row, { gap: 6 }]}>
+        <Text style={[s.small, { maxWidth: 82 }]}>Hold to save</Text>
+        {sizes.map((size, i) => (
+          <Button
+            key={i}
+            style={[s.fill, { paddingHorizontal: 3 }]}
+            active={Math.abs(brush - size) < 0.0001}
+            label={Number((size * 100).toFixed(1)) + '%'}
+            onPress={() => change({ brush: size })}
+            onLongPress={() => bookmark(i)}
+          />
+        ))}
+      </View>
       <View style={s.row}>
         <Button
           style={s.fill}

@@ -1,4 +1,6 @@
 import {
+  tryOn,
+  type PrintOptions,
   aimLight,
   clamp,
   commit,
@@ -31,11 +33,13 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native'
-import { exportPNG, pick, run } from '../../modules/inkform-engine/src'
+import { pick, run } from '../../modules/inkform-engine/src'
 import { Button, Logo, mint, s } from '../components/ui'
 import { ColorPanel } from './color-panel'
 import { createDraft } from './draft'
+import { ExportSheet } from './export-sheet'
 import { Generate } from './generate'
+import { Looks } from './looks'
 import Stage from './stage'
 import {
   Angle,
@@ -43,7 +47,6 @@ import {
   BrushTools,
   Layers,
   Lighting,
-  Looks,
   Tool,
   Toolbar,
 } from './tools'
@@ -61,6 +64,7 @@ export default function Editor({
   const [project, setProject] = useState(studio)
   const [tool, choose] = useState<Tool>('light')
   const [busy, setBusy] = useState('')
+  const [exporting, showExport] = useState(false)
   const [history, showHistory] = useState(false)
   const [selected, setSelected] = useState(0)
   const [lamp, setLamp] = useState(0)
@@ -69,6 +73,7 @@ export default function Editor({
     setSelected(next)
     setGlobalLight(false)
   }
+  const [sizes, setSizes] = useState([0.02, 0.09, 0.22])
   const [brush, paint] = useState(cleanBrush)
   const [draft] = useState(createDraft)
   const preview = draft.update
@@ -195,13 +200,24 @@ export default function Editor({
       )
     } else go()
   }
-  function share() {
-    void task('Exporting PNG', async () => {
-      const url = await exportPNG(base)
+  function tryPhoto() {
+    void task('Preparing placement', async () => {
+      const photo = await pick()
+      if (!photo) return
+      const design = await run('snapshot', { scene: base })
+      apply(tryOn(photo, design), 'Try on photo')
+      select(1)
+    })
+  }
+  function share(print?: PrintOptions) {
+    showExport(false)
+    void task(print ? 'Preparing print' : 'Exporting PNG', async () => {
+      const { path } = await run('export', { scene: base, print })
+      const url = 'file://' + path
       const { default: Share } = await import('react-native-share')
       await Share.open({
         url,
-        type: 'image/png',
+        type: print ? 'application/pdf' : 'image/png',
         failOnCancel: false,
         title: 'Export design',
       })
@@ -236,12 +252,17 @@ export default function Editor({
         root={root}
         index={index}
         select={select}
+        tryPhoto={tryPhoto}
         add={() => importFile(true)}
         split={() => process('split')}
       />
     ),
     brush: (
       <BrushTools
+        sizes={sizes}
+        bookmark={(i) =>
+          setSizes(sizes.map((v, j) => (i === j ? brush.brush : v)))
+        }
         value={brush}
         change={(patch) => paint((previous) => ({ ...previous, ...patch }))}
         process={process}
@@ -291,17 +312,17 @@ export default function Editor({
             onPress={() => showHistory(true)}
           />
           <Button
-            variant='primary'
+            variant={width < 365 ? 'icon' : 'primary'}
             style={{ marginLeft: 4, paddingHorizontal: width < 365 ? 10 : 14 }}
             icon={Download}
-            label={width < 365 ? 'PNG' : en.export}
-            onPress={share}
+            label={en.export}
+            onPress={() => showExport(true)}
           />
         </View>
       </View>
       <View style={[s.fill, { flexDirection: landscape ? 'row' : 'column' }]}>
         <Stage
-          key={original.layers[0]!.file}
+          key={original.layers[0]!.file + '-' + base.width + '-' + base.height}
           scene={base}
           original={original}
           draft={draft}
@@ -392,6 +413,13 @@ export default function Editor({
           </View>
         </Pressable>
       </Modal>
+      {exporting && (
+        <ExportSheet
+          scene={base}
+          close={() => showExport(false)}
+          share={share}
+        />
+      )}
       {busy ? (
         <View
           style={[
