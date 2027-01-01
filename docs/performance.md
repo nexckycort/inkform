@@ -27,3 +27,16 @@ The engine previously recalculated relief on every light movement. It now reuses
 The signed Android 1.0 (1) release ran on a Xiaomi 2107113SG running Android 14. With the bundled Aurora illustration, Split lighting on layer 1 and the Angle panel open, six alternating horizontal drags moved the first light across the sphere. Each drag covered 225 screen pixels in 750 ms.
 
 The Android frame statistics sample spanned 9.545 seconds including pauses between gestures. The device reported 298 rendered frames and 3 missed deadlines (1.0%). Process PSS immediately after the sample was 341,074 KiB. This single run measures UI frame deadlines, not the time to render each new image or a sustained frame rate. It is not comparable to the emulator measurements above.
+
+## Anatomical wrap
+
+The Android release was sampled on the API 37 x86_64 Medium Phone emulator. All runs used the bundled 1024 × 1536 Aurora project with Studio lighting and the Original style. Each run used six alternating swipes from (444, 788) to (620, 858) with 220 ms pauses. Frame statistics were reset before each run, then collected immediately afterward along with process PSS.
+
+| Surface and panel | Frames | Missed deadlines | Worst frame | PSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Previous release, Layers | 38 | 18 | 51.4 ms | 123006 |
+| Arm, Wrap before scoping subscriptions | 40 | 20 | 50.3 ms | 95975 |
+| Arm, Wrap with scoped subscriptions | 41 | 20 | 50.3 ms | 97360 |
+| Flat, Layers with scoped subscriptions | 42 | 23 | 66.9 ms | 93800 |
+
+A separate pair of runs during compilation missed 32 of 39 flat frames and 28 of 41 wrapped frames. Host load and short samples limit interpretation. The scoped controls avoid reacting to unrelated position updates. The measurements do not establish a speedup or sustained 60 Hz. Physical device profiling and touch-to-display latency remain open.

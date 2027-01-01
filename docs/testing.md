@@ -48,3 +48,13 @@ The iOS production JavaScript bundle and ARM64 Rust static libraries for device 
 The January 2027 stencil update was checked in a release build on the Android API 37 emulator. The walkthrough covered portrait conversion, gallery placement, mirroring, duplication, undo, brush shortcut replacement, trimming, inch conversion and the system PDF share sheet. Opening export from Brush originally exposed its slider through the print controls. The native modal isolates touch input and the retest changed the measured artwork dimensions while leaving Brush untouched.
 
 A four-page 35 × 52.5 cm A4 PDF was inspected with Poppler. The 50 mm guide spanned 50.1 mm including stroke edges at 254 dpi. This is a digital scale check. Physical thermal output remains unverified. For this update the iOS JavaScript bundle and ARM64 device and simulator static libraries were built, with full iOS app testing pending.
+
+## Anatomical wrap
+
+1. Open a version 3 composition. Check that Wrap starts flat for every layer and the stored design looks unchanged. Select Try on photo. Verify cancel leaves the current entry intact.
+2. Choose a photo with a distinct tapered silhouette. Center the design over it and tap Auto fit. Check position, scale and angle. Undo and redo, then hold comparison to see the same placement flat.
+3. Choose Arm, Leg, Shoulder and Back. Test both directions of Taper and Bend, and extreme Curvature and Roundness. Drag to move, then adjust scale, rotation and opacity. Verify that each gesture adds one entry and that editing a duplicate leaves its source untouched.
+4. Try a uniform photograph. A failed fit should leave placement unchanged and offer manual controls. Hide the background and confirm that Auto fit is unavailable.
+5. Reopen and export PNG and PDF. The projection should match the settled canvas. A photo mockup contains the background, so return to the original design for a flat transfer.
+
+Rust tests exercise seven synthetic contours with known angles, both bend directions, blank inputs, independent profile components, partial alpha, reflection, bounds, preview and export. The automated fit tolerance is one degree for these controlled examples. Further testing on real body photos with complex backgrounds and on physical iOS devices remains open.

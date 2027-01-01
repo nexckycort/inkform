@@ -13,12 +13,21 @@ Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve imag
 ## Prepare an appointment
 
 - **Style → Stencil** starts with Fine, Bold or Portrait. Adjust detail, line weight and shadow dots independently. Classic retains the previous stencil effect.
-- **Layers → Try on photo** places a rendered copy of the visible design on a chosen photo. Drag, change opacity, mirror or adjust X and Y. Undo the placement to return to the editable composition. **Ink on skin** multiplies the layer into the underlying photo so white paper disappears. This is a two-dimensional mockup.
+- **Layers → Try on photo** places a rendered copy of the visible design on a chosen photo. Drag, change opacity, mirror or adjust X and Y. Undo the placement to return to the editable composition. **Ink on skin** multiplies the layer into the underlying photo so white paper disappears. Use **Wrap** to follow the underlying surface.
 - **Brush** remembers three diameter shortcuts during an editing session. Hold one to store the current size. Tap to recall it.
 - **Export → Print PDF** accepts width or height in centimeters or inches. Choose **Trim margins** to size the detected artwork. Near-white pixels with all channels at least 248 count as paper. Check the proof for stray marks. **Mirror transfer** reflects the entire design before tiling.
 - Print the PDF on A4 or Letter at actual size (100%). Check that the guide measures 50 mm. Each page has a 12 mm margin. Align neighboring sheets using the marks in the 8 mm overlap. The layout supports up to 36 pages. A warning below 150 ppi prompts a check of the original detail.
 
 See the [review findings and feature comparison](docs/competitive-research.md) for the motivation and remaining gaps.
+
+## Wrap a tattoo around a body part
+
+1. Choose **Wrap → Try on photo** or add a design above an existing photo in Layers. Select the design thumbnail. Drag its center onto the part of the body you want to cover.
+2. Choose **Arm**, **Leg**, **Shoulder** or **Back** as a starting point. **Auto fit** samples the visible layers below the design. It looks for two contrasting edges around the center and estimates position, rotation, scale, taper and bend. Starting from Flat uses the Arm curvature.
+3. Use **Shape** to control how the sides recede, which end narrows, how the centerline bends and how the surface rounds toward the ends. In **Placement**, refine scale, rotation and opacity. The long axis of the wrap follows layer rotation.
+4. Hold the comparison button to see the same placement flat. **Flat** clears only the surface settings. Undo reverses an entire automatic fit in one step. PNG and PDF include the current projection and all visible layers.
+
+Auto fit runs locally on a reduced image. Clear silhouettes work best. Clothing, shadows, other tattoos, a cropped limb or a busy background can confuse the edge detector. For a broad back or shoulder, start with the manual profile. This is a photo simulation. Keep the original flat artwork for stencil printing.
 
 **Split** separates the visible composition by tone into ink, shadows and color. Use the brush to isolate or erase a manually painted region. Both operations merge visible layers first. History retains the previous editable composition.
 
@@ -38,7 +47,7 @@ Use **Light → All** for the final composition or tap a numbered thumbnail to w
 
 Hold the eye in the Color panel to bypass only the current layer's color correction. Reset clears that layer's color settings while retaining its lights. Global monochrome styles can suppress layer colors. Use **Style → Original** to see them.
 
-Version 3 project files include stencil settings, ink blending and layer reflection. Opening a version 1 or 2 file preserves history and the Classic stencil. Missing adjustments start neutral. Autosave upgrades the file. Earlier releases cannot edit the upgraded file.
+Version 4 adds a per-layer surface projection. Opening versions 1 through 3 keeps every layer flat and preserves history, placement and the Classic stencil. Missing adjustments start neutral. Autosave upgrades the file. Earlier releases cannot edit the upgraded file.
 
 ## Get started
 

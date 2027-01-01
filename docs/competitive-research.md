@@ -38,11 +38,11 @@ These are advertised capabilities. The right column records implementation statu
 | [Inkd AI](https://www.inkdai.com/edit) | Edit selected regions | Local selection, extraction and erase. Generative region editing remains open |
 | [TattooStencilHub](https://tattoostencilhub.com/) | Personal artwork and skin previews | Gallery imports and local placement. No prediction of healing or aging |
 | [TatuaIA](https://tatuaia.app/en/) | Placement and lettering | Personal art supported. Editable typography remains open |
-| [Carbon Stencil](https://carbonstencil.com/) | Body wrapping | Flat placement with translation, rotation and scaling. Surface deformation remains open |
+| [Carbon Stencil](https://carbonstencil.com/) | Body wrapping | Per-layer cylindrical projection, taper, bend, roundness and automatic contour fitting |
 | [InkLine](https://tattoostencilmaker.app/) | Manual cleanup and additional paper sizes | Brush selection, A4 and Letter. Larger formats remain open |
 
 ## What to validate next
 
 1. Have artists compare original art, a line-only print and a portrait print at the same size on their thermal printers. Record missing fine strokes, merged lines and lost highlights. The PDF scale guide checks page scaling only.
-2. Test a sleeve across a joint. If flat alignment fails, prioritize local curvature controls and compare placements against the same reference photo.
+2. Test a sleeve across a joint. Compare manual profiles, automatic contour fitting and flat placement against the same reference photo.
 3. Time a revision with stray marks, a missing outline and an area that needs hatching. Compare a repair pen, line spacing controls and a three-size proof sheet against the current workflow.
