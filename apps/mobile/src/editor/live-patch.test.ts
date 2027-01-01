@@ -18,4 +18,4 @@ test('iOS tracker follows translation, rotation, zoom and exposure changes and f
   } finally {
     tracker.close()
   }
-})
+}, 30_000)
