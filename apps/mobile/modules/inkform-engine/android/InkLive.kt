@@ -1,6 +1,10 @@
 package cc.evuo.inkform
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.core.content.FileProvider
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
@@ -41,6 +45,12 @@ private class CameraStatus(view: View, val status: String) :
     override fun getEventData() = Arguments.createMap().apply { putString("status", status) }
 }
 
+private class CaptureResult(view: View, val success: Boolean) :
+    Event<CaptureResult>(UIManagerHelper.getSurfaceId(view), view.id) {
+    override fun getEventName() = "topCaptureResult"
+    override fun getEventData() = Arguments.createMap().apply { putBoolean("success", success) }
+}
+
 internal class InkLive(private val react: ThemedReactContext) : FrameLayout(react),
     LifecycleEventListener, TextureView.SurfaceTextureListener, DisplayManager.DisplayListener {
     private val displays = context.getSystemService(DisplayManager::class.java)
@@ -57,6 +67,12 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
     private var centerY = 0f
     private var dragging = false
     private var tracking = true
+    private var size = 1f
+    private var degrees = 0f
+    private var zoom = 1f
+    private var turn = 0f
+    private var baseZoom = 1f
+    private var baseTurn = 0f
 
     init {
         video.surfaceTextureListener = this
@@ -71,6 +87,9 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
         ink.setImageDrawable(null)
         if (path == null) return stop()
         cameraQueue.post {
+            val cutoff = System.currentTimeMillis() - 600_000
+            context.cacheDir.listFiles { _, name -> name.startsWith("Live-") && name.endsWith(".jpg") }
+                ?.forEach { if (it.lastModified() < cutoff) it.delete() }
             val file = designFile(context, path)
             val bitmap = file?.let {
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -98,6 +117,58 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
         UIManagerHelper.getEventDispatcher(react)?.dispatchEvent(CameraStatus(this, status))
     }
 
+    private fun captured(success: Boolean) {
+        UIManagerHelper.getEventDispatcher(react)?.dispatchEvent(CaptureResult(this, success))
+    }
+
+    fun capture(request: Int) {
+        if (request <= 0) return
+        val session = camera ?: return captured(false)
+        val drawable = ink.drawable ?: return captured(false)
+        if (!video.isAvailable || video.alpha == 0f || width <= 0 || height <= 0) return captured(false)
+        val ratio = minOf(1f, 1536f / max(width, height))
+        val w = maxOf(1, (width * ratio).toInt())
+        val h = maxOf(1, (height * ratio).toInt())
+        val bitmap = runCatching {
+            val image = requireNotNull(video.getBitmap(w, h))
+            val canvas = Canvas(image)
+            canvas.scale(w.toFloat() / width, h.toFloat() / height)
+            canvas.concat(ink.matrix)
+            canvas.concat(ink.imageMatrix)
+            val layer = canvas.saveLayerAlpha(null, (ink.alpha * 255).toInt())
+            drawable.draw(canvas)
+            canvas.restoreToCount(layer)
+            image
+        }.getOrNull() ?: return captured(false)
+        cameraQueue.post {
+            val file = runCatching {
+                val temp = File.createTempFile("Live-", ".jpg", context.cacheDir)
+                cameraQueue.postDelayed({ temp.delete() }, 600_000)
+                temp.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 94, it)) }
+                temp
+            }.getOrNull()
+            bitmap.recycle()
+            liveUI.post {
+                if (file == null || session !== camera || !isAttachedToWindow) {
+                    file?.delete()
+                    if (isAttachedToWindow) captured(false)
+                } else {
+                    val shared = runCatching {
+                        val uri = FileProvider.getUriForFile(context, context.packageName + ".rnshare.fileprovider", file)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/jpeg"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        requireNotNull(react.currentActivity).startActivity(Intent.createChooser(send, null))
+                    }.isSuccess
+                    if (!shared) file.delete()
+                    captured(shared)
+                }
+            }
+        }
+    }
+
     private fun start() {
         if (!resumed || !isAttachedToWindow || camera != null || ink.drawable == null) return
         val texture = video.surfaceTexture ?: return
@@ -105,7 +176,7 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
             frame = size
             sensor = angle
             transform()
-        }, { x, y, status ->
+        }, { x, y, angle, scale, status ->
             video.alpha = 1f
             if (status == "tracking" && !dragging) {
                 if (x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) {
@@ -113,6 +184,9 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
                     report("lost")
                     return@LiveCamera
                 }
+                zoom = baseZoom * scale
+                turn = baseTurn + Math.toDegrees(angle.toDouble()).toFloat()
+                transformInk()
                 move(x, y)
             }
             report(status)
@@ -153,14 +227,27 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
     private fun anchor() {
         val size = frame ?: return
         if (width <= 0 || height <= 0) return
+        baseZoom = zoom
+        baseTurn = turn
         camera?.place(size, (sensor - rotationDegrees + 360) % 360, width, height,
             centerX, centerY, tracking && !dragging)
     }
 
-    fun center() { move(width / 2f, height / 2f); anchor() }
+    fun center() {
+        zoom = 1f
+        turn = 0f
+        transformInk()
+        move(width / 2f, height / 2f)
+        anchor()
+    }
     fun follow(enabled: Boolean) { tracking = enabled; anchor() }
-    fun resize(value: Float) { ink.scaleX = value; ink.scaleY = value }
-    fun angle(value: Float) { ink.rotation = value }
+    fun resize(value: Float) { size = value; transformInk() }
+    fun angle(value: Float) { degrees = value; transformInk() }
+    private fun transformInk() {
+        ink.scaleX = size * zoom
+        ink.scaleY = size * zoom
+        ink.rotation = degrees + turn
+    }
     fun opacity(value: Float) { ink.alpha = value }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -220,7 +307,11 @@ internal class LiveManager : SimpleViewManager<InkLive>() {
     override fun getName() = "InkLive"
     override fun createViewInstance(context: ThemedReactContext) = InkLive(context)
     override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
-        mapOf("topCameraStatus" to mapOf("registrationName" to "onCameraStatus"))
+        mapOf("topCameraStatus" to mapOf("registrationName" to "onCameraStatus"),
+            "topCaptureResult" to mapOf("registrationName" to "onCaptureResult"))
+
+    @ReactProp(name = "capture")
+    fun capture(view: InkLive, value: Int) = view.capture(value)
 
     @ReactProp(name = "designPath")
     fun path(view: InkLive, value: String?) = view.load(value)

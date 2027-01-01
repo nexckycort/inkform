@@ -27,7 +27,7 @@ internal class LiveCamera(
     context: Context,
     private val texture: SurfaceTexture,
     private val configured: (Size, Int) -> Unit,
-    private val motion: (Float, Float, String) -> Unit,
+    private val motion: (Float, Float, Float, Float, String) -> Unit,
     private val error: (String) -> Unit,
 ) : CameraDevice.StateCallback() {
     private val manager = context.getSystemService(CameraManager::class.java)
@@ -89,7 +89,9 @@ internal class LiveCamera(
             target.reported = true
             val x = target.point[0]
             val y = target.point[1]
-            liveUI.post { if (!closed && anchor === target) motion(x, y, status) }
+            val angle = patch?.angle ?: 0f
+            val scale = patch?.scale ?: 1f
+            liveUI.post { if (!closed && anchor === target) motion(x, y, angle, scale, status) }
         }
     }
 

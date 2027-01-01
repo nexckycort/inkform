@@ -1,5 +1,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <ImageIO/ImageIO.h>
+#import <CoreImage/CoreImage.h>
+#import <React/RCTUtils.h>
 #import <React/RCTBridgeModule.h>
 #import <React/RCTViewManager.h>
 #import <UIKit/UIKit.h>
@@ -42,6 +44,7 @@ static UIImage *LoadInk(NSString *path) {
 typedef struct {
   InkPatch patch;
   CGSize view;
+  CGFloat zoom, turn;
   CGPoint center;
   NSUInteger token;
   int misses;
@@ -52,7 +55,8 @@ typedef struct {
 @property(nonatomic, copy) NSString *designPath;
 @property(nonatomic, assign) CGFloat inkSize, inkAngle, inkOpacity;
 @property(nonatomic, assign) BOOL follow;
-@property(nonatomic, assign) NSInteger recenter;
+@property(nonatomic, assign) NSInteger recenter, capture;
+@property(nonatomic, copy) RCTDirectEventBlock onCaptureResult;
 @property(nonatomic, copy) RCTDirectEventBlock onCameraStatus;
 @end
 
@@ -65,12 +69,16 @@ typedef struct {
   BOOL _opening, _asking, _dragging;
   NSString *_lastStatus;
   CGSize _size;
+  CGFloat _zoom, _turn;
   AVCaptureVideoOrientation _orientation;
   LiveAnchor _target;
+  NSInteger _pending;
+  void (^_snapshot)(CVPixelBufferRef);
 }
 
 - (instancetype)init {
   if ((self = [super initWithFrame:CGRectZero])) {
+    _zoom = 1;
     self.clipsToBounds = YES;
     _worker = dispatch_queue_create("cc.evuo.inkform.live", DISPATCH_QUEUE_SERIAL);
     _ink = [UIImageView new];
@@ -137,6 +145,10 @@ typedef struct {
   _preview = nil;
   _output = nil;
   dispatch_async(_worker, ^{
+    if (self->_snapshot) {
+      self->_snapshot(NULL);
+      self->_snapshot = nil;
+    }
     [output setSampleBufferDelegate:nil queue:NULL];
     [session stopRunning];
     self->_target = (LiveAnchor){0};
@@ -239,13 +251,86 @@ typedef struct {
 }
 
 - (void)anchor {
-  LiveAnchor next = {.view = _size, .center = _ink.center, .token = ++_token, .follow = _follow};
+  LiveAnchor next = {.view = _size, .zoom = _zoom, .turn = _turn, .center = _ink.center, .token = ++_token, .follow = _follow};
   next.idle = _dragging || !_preview || _size.width <= 0 || _size.height <= 0;
   dispatch_async(_worker, ^{ self->_target = next; });
 }
 
+- (void)captured:(BOOL)success {
+  if (_onCaptureResult) _onCaptureResult(@{@"success":@(success)});
+}
+
+- (void)setCapture:(NSInteger)request {
+  if (request <= 0 || request == _capture) return;
+  _capture = request;
+  UIImage *ink = _ink.image;
+  CGSize view = _size;
+  if (!_preview || !ink || view.width <= 0 || view.height <= 0) {
+    [self captured:NO];
+    return;
+  }
+  NSUInteger session = _sessionID;
+  CGPoint center = _ink.center;
+  CGAffineTransform transform = _ink.transform;
+  CGFloat opacity = _ink.alpha;
+  __weak InkLiveView *weakView = self;
+  dispatch_async(_worker, ^{
+    self->_snapshot = ^(CVPixelBufferRef buffer) {
+      UIImage *photo = nil;
+      if (buffer) {
+        CIImage *frame = [CIImage imageWithCVPixelBuffer:buffer];
+        CGImageRef image = [[CIContext contextWithOptions:nil] createCGImage:frame fromRect:frame.extent];
+        if (image) {
+          UIImage *camera = [UIImage imageWithCGImage:image];
+          CGImageRelease(image);
+          CGFloat fill = MAX(view.width / camera.size.width, view.height / camera.size.height);
+          CGFloat fit = MIN(view.width / ink.size.width, view.height / ink.size.height);
+          UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+          format.scale = 1 / fill;
+          format.opaque = YES;
+          UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:view format:format];
+          photo = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            CGFloat w = camera.size.width * fill, h = camera.size.height * fill;
+            [camera drawInRect:CGRectMake((view.width-w)/2, (view.height-h)/2, w, h)];
+            CGContextTranslateCTM(context.CGContext, center.x, center.y);
+            CGContextConcatCTM(context.CGContext, transform);
+            CGFloat iw = ink.size.width * fit, ih = ink.size.height * fit;
+            [ink drawInRect:CGRectMake(-iw/2, -ih/2, iw, ih) blendMode:kCGBlendModeNormal alpha:opacity];
+          }];
+        }
+      }
+      dispatch_async(dispatch_get_main_queue(), ^{
+        InkLiveView *live = weakView;
+        if (!live.window || live.capture != request) return;
+        UIViewController *presenter = RCTPresentedViewController();
+        if (!photo || !presenter || live->_sessionID != session || !CGSizeEqualToSize(view, live->_size)) {
+          [live captured:NO];
+          return;
+        }
+        UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[photo]
+          applicationActivities:nil];
+        sheet.popoverPresentationController.sourceView = live;
+        sheet.popoverPresentationController.sourceRect = live.bounds;
+        [presenter presentViewController:sheet animated:YES completion:nil];
+        [live captured:YES];
+      });
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), self->_worker, ^{
+      if (self->_snapshot && self->_pending == request) {
+        self->_snapshot(NULL);
+        self->_snapshot = nil;
+      }
+    });
+    self->_pending = request;
+  });
+}
+
 - (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)sample
        fromConnection:(AVCaptureConnection *)connection {
+  if (_snapshot) {
+    _snapshot(CMSampleBufferGetImageBuffer(sample));
+    _snapshot = nil;
+  }
   LiveAnchor *a = &_target;
   if (a->idle) return;
   NSString *status = @"manual";
@@ -275,10 +360,16 @@ typedef struct {
   }
   a->reported = YES;
   a->idle = ![status isEqualToString:@"tracking"];
+  CGFloat zoom = a->zoom * a->patch.scale, turn = a->turn + a->patch.angle;
   NSUInteger token = a->token;
   dispatch_async(dispatch_get_main_queue(), ^{
     if (self->_token != token) return;
-    if ([status isEqualToString:@"tracking"]) self->_ink.center = center;
+    if ([status isEqualToString:@"tracking"]) {
+      self->_ink.center = center;
+      self->_zoom = zoom;
+      self->_turn = turn;
+      [self transformInk];
+    }
     [self report:status];
   });
 }
@@ -286,12 +377,16 @@ typedef struct {
 - (void)setInkSize:(CGFloat)size { _inkSize = size; [self transformInk]; }
 - (void)setInkAngle:(CGFloat)angle { _inkAngle = angle; [self transformInk]; }
 - (void)transformInk {
-  _ink.transform = CGAffineTransformScale(CGAffineTransformMakeRotation(_inkAngle * M_PI / 180), _inkSize, _inkSize);
+  CGFloat size = _inkSize * _zoom;
+  _ink.transform = CGAffineTransformScale(CGAffineTransformMakeRotation(_inkAngle * M_PI / 180 + _turn), size, size);
 }
 - (void)setInkOpacity:(CGFloat)value { _inkOpacity = value; _ink.alpha = value; }
 - (void)setFollow:(BOOL)value { _follow = value; [self anchor]; }
 - (void)setRecenter:(NSInteger)value {
   _recenter = value;
+  _turn = 0;
+  _zoom = 1;
+  [self transformInk];
   _ink.center = CGPointMake(_size.width / 2, _size.height / 2);
   [self anchor];
 }
@@ -326,6 +421,8 @@ RCT_EXPORT_VIEW_PROPERTY(inkAngle, CGFloat)
 RCT_EXPORT_VIEW_PROPERTY(inkOpacity, CGFloat)
 RCT_EXPORT_VIEW_PROPERTY(follow, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(recenter, NSInteger)
+RCT_EXPORT_VIEW_PROPERTY(capture, NSInteger)
+RCT_EXPORT_VIEW_PROPERTY(onCaptureResult, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onCameraStatus, RCTDirectEventBlock)
 - (UIView *)view { return [InkLiveView new]; }
 @end

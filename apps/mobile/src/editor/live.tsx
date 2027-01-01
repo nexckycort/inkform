@@ -29,6 +29,8 @@ const Camera = requireNativeComponent<
     inkOpacity: number
     follow: boolean
     recenter: number
+    capture: number
+    onCaptureResult: (event: NativeSyntheticEvent<{ success: boolean }>) => void
     onCameraStatus: (
       event: NativeSyntheticEvent<{ status: CameraStatus }>
     ) => void
@@ -74,6 +76,8 @@ function Placement({
   const { width, height } = useWindowDimensions()
   const wide = width > height
   const [follow, track] = useState(true)
+  const [capture, takePhoto] = useState(0)
+  const [sharing, setSharing] = useState(false)
   const [recenter, reset] = useState(0)
   const [values, set] = useState({
     Size: 0.58,
@@ -90,6 +94,12 @@ function Placement({
         inkOpacity={values.Opacity}
         follow={follow}
         recenter={recenter}
+        capture={capture}
+        onCaptureResult={({ nativeEvent }) => {
+          setSharing(false)
+          if (!nativeEvent.success)
+            Alert.alert('Could not capture the preview. Try again.')
+        }}
         onCameraStatus={({ nativeEvent }) => report(nativeEvent.status)}
       />
       <ScrollView
@@ -110,6 +120,14 @@ function Placement({
           />
           <Button label='Center' onPress={() => reset((n) => n + 1)} />
         </View>
+        <Button
+          label={sharing ? 'Capturing…' : 'Share photo'}
+          disabled={sharing || status === 'opening'}
+          onPress={() => {
+            setSharing(true)
+            takePhoto((n) => n + 1)
+          }}
+        />
         {controls.map(([label, min, max]) => {
           const change = (value: number) =>
             set((previous) => ({ ...previous, [label]: value }))
@@ -128,7 +146,7 @@ function Placement({
           )
         })}
         <Text style={s.small}>
-          Camera frames stay on this device and are never saved.
+          Share photo opens the share sheet with a still of the preview.
         </Text>
       </ScrollView>
     </View>
