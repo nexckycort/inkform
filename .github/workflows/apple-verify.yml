@@ -2,6 +2,10 @@ name: Verify App Store release
 on:
   workflow_dispatch:
     inputs:
+      exclude-mainland-china:
+        description: Remove mainland China from distribution
+        type: boolean
+        default: false
       record-rights:
         description: Record the confirmed first-party content declaration for Inkform
         type: boolean
@@ -22,6 +26,7 @@ jobs:
           node-version: 24
       - name: Read current App Store release status
         env:
+          EXCLUDE_MAINLAND_CHINA: ${{ inputs.exclude-mainland-china }}
           RECORD_RIGHTS: ${{ inputs.record-rights }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

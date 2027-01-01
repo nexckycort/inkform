@@ -51,7 +51,7 @@ The previous [GitHub Pages URL](https://nexckycort.github.io/inkform/privacy.htm
 
 ## Initial iOS App Store release
 
-The **Mobile release** workflow uploads the signed binary only. Run **Verify App Store release** to inspect processing, rights and availability. The initial setup workflow targets the Inkform 0.1.0 draft, Mexico Spanish storefront and free distribution outside France. It changes pricing and age rating. Keep private review contact details out of the repository.
+The **Mobile release** workflow uploads the signed binary only. Run **Verify App Store release** to inspect processing, rights and availability. The initial setup workflow targets the Inkform 0.1.0 draft, Mexico Spanish storefront and free distribution outside France and mainland China. It changes pricing and age rating. Keep private review contact details out of the repository.
 
 1. Run **App Store screenshots** on the release source. Inspect both simulator PNGs in the artifact before choosing `screenshots` and the capture run ID in **Manage App Store release**.
 2. Select `attach` and enter the processed iOS build number. Confirm export compliance, content rights, privacy responses, age rating, pricing and territory availability in App Store Connect. The optional encrypted project format uses the third-party age library.

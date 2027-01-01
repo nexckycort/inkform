@@ -123,7 +123,7 @@ export async function distribution() {
     const items = territories.map((t) => ({
       type: 'territoryAvailabilities',
       id: '${' + t.id + '}',
-      attributes: { available: t.id !== 'FRA' },
+      attributes: { available: !['FRA', 'CHN'].includes(t.id) },
       relationships: { territory: link(ref(t)) },
     }))
     availability = await apple(

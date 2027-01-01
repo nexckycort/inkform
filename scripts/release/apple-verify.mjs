@@ -18,25 +18,42 @@ if (
 }
 console.log('Rights', (await apple(root)).attributes.contentRightsDeclaration)
 const availability = await apple(root + '/appAvailabilityV2')
-const territories = await apple(
-  'appAvailabilities/' +
-    availability.id +
-    '/territoryAvailabilities?include=territory&limit=200',
-  undefined,
-  'GET',
-  undefined,
-  'v2'
-)
+const listTerritories = () =>
+  apple(
+    'appAvailabilities/' +
+      availability.id +
+      '/territoryAvailabilities?include=territory&limit=200',
+    undefined,
+    'GET',
+    undefined,
+    'v2'
+  )
+let territories = await listTerritories()
+if (process.env.EXCLUDE_MAINLAND_CHINA === 'true') {
+  const china = territories.find(
+    (t) => t.relationships.territory.data.id === 'CHN'
+  )
+  if (china?.attributes.available) {
+    await apple('territoryAvailabilities/' + china.id, {
+      type: china.type,
+      id: china.id,
+      attributes: { available: false },
+    })
+    territories = await listTerritories()
+  }
+}
 const markets = territories
   .filter((t) => t.attributes.available)
   .map((t) => t.relationships.territory.data.id)
 console.log(
   'Available territories',
   markets.length,
+  'Mainland China',
+  markets.includes('CHN'),
   'France',
   markets.includes('FRA')
 )
-if (markets.includes('FRA') || markets.length < 150)
+if (markets.includes('CHN') || markets.includes('FRA') || markets.length < 150)
   throw Error('Check availability')
 const declarations = await apple(
   'appEncryptionDeclarations?filter[app]=6855169486'
