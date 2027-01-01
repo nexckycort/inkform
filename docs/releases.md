@@ -36,4 +36,13 @@ cp apps/mobile/store/google-play/icon.png dist/store/icon.png
 rsvg-convert apps/mobile/store/google-play/feature.svg -o dist/store/feature.png
 ```
 
-The [privacy policy](https://nexckycort.github.io/inkform/privacy.html) is published from the docs folder using GitHub Pages.
+## Store links
+
+Use the static Cloudflare Pages site for the public listing.
+
+| Language | Marketing and support | Privacy policy |
+| --- | --- | --- |
+| English | [Inkform](https://inkform-landing.pages.dev/en/) | [Privacy](https://inkform-landing.pages.dev/privacy/) |
+| Spanish | [Inkform](https://inkform-landing.pages.dev/) | [Privacy](https://inkform-landing.pages.dev/privacidad/) |
+
+The previous [GitHub Pages URL](https://nexckycort.github.io/inkform/privacy.html) remains available for existing listings. See the [landing guide](../apps/landing/README.md) for publishing and translation instructions.
