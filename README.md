@@ -1,0 +1,69 @@
+# Inkform
+
+Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve images in one design, position the layers independently, and preview lighting, contrast, perspective and stencil effects. React Native handles the interface. A shared Rust engine composites the canvas on a worker thread.
+
+## Combine your own images
+
+1. Choose **Import → Gallery** to start with a background. Import replaces the current project and its history, so export a PNG first if you want to keep the result.
+2. Choose **Layers → Add** for each additional illustration. Transparent PNGs let lower layers show through. The gallery can supply your own images. The bundled artwork is optional.
+3. Select a layer, drag it on the canvas, then adjust its scale, rotation or opacity. Use the eye icon to check each element in isolation. Raise and lower change the stacking order.
+4. Choose **Light** to position two colored lights and adjust their strengths. **Style** offers contrast, graphite, black and stencil treatments. Hold the comparison control to see the original background.
+5. **Export** opens the system share sheet with a PNG at project resolution. Imported images are normalized to a maximum long edge of 3072 pixels. One project is saved locally with up to 60 history entries.
+
+**Split** separates the visible composition by tone into ink, shadows and color. Use the brush to isolate or erase a manually painted region. Both operations merge visible layers first. History retains the previous editable composition.
+
+The local lighting effect estimates relief from luminance. Perspective transforms a 2D plane. Color controls apply to the whole composition. Individual layer color curves, semantic segmentation and reconstruction of hidden surfaces are outside the current feature set.
+
+## Get started
+
+Install Git, Node 24, pnpm 12.21.0, Bun 1.5 and stable Rust with rustup. JavaScript tool versions are pinned in `mise.toml`. From a Git checkout, run the following command at the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+```
+
+### Android
+
+Use Linux or macOS with JDK 17, Android SDK 37, Build Tools 37.0.0, NDK 27.1.12297006 and CMake 3.22.1. Set `ANDROID_HOME` and add platform tools to your PATH.
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cd apps/mobile/android
+./gradlew :app:assembleRelease
+```
+
+Gradle runs Cargo for ARM64 and x86_64. The standalone APK is written to `app/build/outputs/apk/release/app-release.apk`. Both build types use the template debug certificate for local testing. Configure private release signing before distribution. For development, run `pnpm start` and `pnpm android` in separate terminals from the repository root.
+
+### iOS
+
+On macOS, install Xcode, Ruby, Bundler and CocoaPods. The deployment target is iOS 15.1. Add `x86_64-apple-ios` for Intel simulators.
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cd apps/mobile
+bundle install
+(cd ios && bundle exec pod install)
+cd ../..
+pnpm ios
+```
+
+Xcode runs `scripts/ios-rust.sh` and links the static library. To install on an iPhone, open `apps/mobile/ios/Inkform.xcworkspace` and select a signing team.
+
+## Optional AI editing
+
+The editor works offline. To enable remote variations, copy `apps/gateway/.env.example` to `apps/gateway/.env` and set a private access token, provider key, HTTPS editing endpoint and one to four comma-separated model names. Run `pnpm --filter @inkform/gateway start`. The gateway listens on loopback port 3030 by default. For mobile access, place it behind a private HTTPS reverse proxy with usage limits.
+
+The provider must accept a bearer-authenticated multipart POST with `image`, `model` and `prompt` fields and return an image in `data[0].b64_json`. Enter the gateway base URL and access code in **AI**. Connecting requests `/models`. Generating sends the composed PNG and prompt to `/edit` once per model and may incur charges. Keep the provider key on the server. Connection credentials are excluded from project files.
+
+## Repository layout
+
+| Directory | Responsibility |
+| --- | --- |
+| `apps/mobile/src/editor` | Canvas, tools and gesture drafts |
+| `apps/mobile/modules/inkform-engine` | TypeScript contract, Kotlin/JNI and Objective-C/C adapters |
+| `packages/graphics-rs` | Composition, masks, project storage and PNG export |
+| `packages/core` | Scene model, Effect schemas, history and operations |
+| `packages/theme` and `packages/i18n` | Interface tokens and language resources |
+| `apps/gateway` | Optional private image editing gateway |
+
+The workspace follows Trimo's pnpm layout, per-package lockfiles, Bun tests, Git hooks and local skills. Product-specific video skills are reference material. See the [attribution](docs/trimo-license.txt), [architecture decision](docs/adr/0001-shared-renderer.md), [test guide](docs/testing.md), [performance measurements](docs/performance.md) and [sample artwork prompt](apps/mobile/assets/illustration.md).
