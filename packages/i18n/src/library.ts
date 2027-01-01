@@ -1,4 +1,41 @@
 export const library = {
+  'Changing text clears its mask. Undo restores both.':
+    'Al cambiar el texto se borra su máscara. Deshacer restaura ambos.',
+  'Could not save access to the selected folder.':
+    'No se pudo guardar el acceso a la carpeta elegida.',
+  'Choose a folder with read and write access.':
+    'Selecciona una carpeta con acceso de lectura y escritura.',
+  'The folder picker is unavailable.':
+    'El selector de carpetas no está disponible.',
+  'Could not open the folder picker.':
+    'No se pudo abrir el selector de carpetas.',
+  'Could not check the linked folder.':
+    'No se pudo comprobar la carpeta vinculada.',
+  'Could not disconnect the folder.': 'No se pudo desvincular la carpeta.',
+  'Could not read the linked folder. Check your connection and try again.':
+    'No se pudo leer la carpeta vinculada. Comprueba tu conexión e inténtalo de nuevo.',
+  'Could not save a new revision. Check folder access, available space and the 256 MiB limit.':
+    'No se pudo guardar la revisión. Revisa los permisos, el espacio disponible y el límite de 256 MiB.',
+  'Could not restore this revision. Check the folder and the 256 MiB limit.':
+    'No se pudo restaurar la revisión. Revisa la carpeta y el límite de 256 MiB.',
+  'Project images too large': 'El proyecto contiene demasiados píxeles.',
+  'Invalid Inkform file': 'Archivo de Inkform no válido',
+  'Project exceeds 256 MiB': 'El proyecto supera los 256 MiB',
+
+  'Edit this text later from Layers.':
+    'Puedes editar este texto después en Capas.',
+  'Update lettering': 'Actualizar texto',
+  'Edit lettering': 'Editar texto',
+  'Sync folder': 'Sincronizar carpeta',
+  'Save a revision': 'Guardar revisión',
+  'Could not access the folder.': 'No se pudo acceder a la carpeta.',
+  'Choose the same cloud folder on both devices. Your file provider handles sync. Each save creates a new revision without client records.':
+    'Elige la misma carpeta en la nube en ambos dispositivos. Tu proveedor sincroniza los archivos. Cada guardado crea una revisión sin la ficha del cliente.',
+  'Choose folder': 'Elegir carpeta',
+  Disconnect: 'Desconectar',
+  Refresh: 'Actualizar',
+  'No revisions in this folder.': 'No hay revisiones en esta carpeta.',
+
   'New project': 'Nuevo proyecto',
   'New version': 'Nueva versión',
   'Edit details': 'Editar datos',

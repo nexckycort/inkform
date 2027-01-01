@@ -101,6 +101,7 @@ class InkPackage : ReactPackage {
         InkEngine(reactContext),
         InkOutput(reactContext),
         InkDocuments(reactContext),
+        InkSync(reactContext),
         LiveFiles(reactContext)
     )
     override fun createViewManagers(reactContext: ReactApplicationContext): List<com.facebook.react.uimanager.ViewManager<*, *>> = listOf(CanvasManager(), LiveManager())

@@ -1,4 +1,8 @@
-import { engineDecoders, type ImageFile } from '@inkform/core'
+import {
+  engineDecoders,
+  type ImageFile,
+  type LetteringSpec,
+} from '@inkform/core'
 import { palette, spacing } from '@inkform/theme'
 import X from 'lucide-react-native/icons/x'
 import { useState } from 'react'
@@ -27,15 +31,19 @@ const fonts = [
 const family = Platform.OS === 'ios' ? 1 : 2
 
 type Props = {
-  add: (image: ImageFile) => void
+  masked: boolean
+  initial?: LetteringSpec
+  add: (image: ImageFile, spec: LetteringSpec) => void
   close: () => void
 }
 
-export function Lettering({ add, close }: Props) {
+export function Lettering({ add, close, initial, masked }: Props) {
   const { t } = useLocale()
   const insets = useSafeAreaInsets()
-  const [text, setText] = useState('')
-  const [font, setFont] = useState<(typeof fonts)[number]>(fonts[0])
+  const [text, setText] = useState(initial?.text ?? '')
+  const [font, setFont] = useState<(typeof fonts)[number]>(
+    fonts.find((f) => f[0] === initial?.font) ?? fonts[0]
+  )
   const [busy, setBusy] = useState(false)
   const value = text.trim().replace(/\r\n?|[\u2028\u2029]/g, '\n')
   const lines = value.split('\n').length
@@ -48,7 +56,7 @@ export function Lettering({ add, close }: Props) {
         value,
         font[family]
       )
-      add(engineDecoders.import(image))
+      add(engineDecoders.import(image), { text: value, font: font[0] })
       close()
     } catch (error) {
       setBusy(false)
@@ -147,12 +155,24 @@ export function Lettering({ add, close }: Props) {
             <Text style={[s.small, lines > 4 && styles.warning]}>
               {lines > 4
                 ? 'Use up to four lines.'
-                : 'Adds a transparent image layer. Check the spelling before adding it.'}
+                : masked
+                  ? 'Changing text clears its mask. Undo restores both.'
+                  : 'Edit this text later from Layers.'}
             </Text>
             <Button
-              label={busy ? 'Creating lettering…' : 'Add lettering'}
+              label={
+                busy
+                  ? 'Creating lettering…'
+                  : initial
+                    ? 'Update lettering'
+                    : 'Add lettering'
+              }
               variant='primary'
-              disabled={busy || !valid}
+              disabled={
+                busy ||
+                !valid ||
+                (initial?.text === value && initial.font === font[0])
+              }
               onPress={() => void submit()}
             />
           </ScrollView>

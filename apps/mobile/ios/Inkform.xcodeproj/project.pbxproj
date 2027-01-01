@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A11111111111111111111111 = {isa = PBXBuildFile; fileRef = A22222222222222222222222; };
 		B55555555555555555555555 = {isa = PBXBuildFile; fileRef = B66666666666666666666666; };
+		B77777777777777777777777 = {isa = PBXBuildFile; fileRef = B88888888888888888888888; };
 		B33333333333333333333333 = {isa = PBXBuildFile; fileRef = B44444444444444444444444; };
 		B11111111111111111111111 = {isa = PBXBuildFile; fileRef = B22222222222222222222222; };
 		A33333333333333333333333 = {isa = PBXBuildFile; fileRef = A44444444444444444444444; };
@@ -23,6 +24,7 @@
 		C11111111111111111111111 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Warnings.xcconfig; sourceTree = "<group>"; };
 		A22222222222222222222222 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "../modules/inkform-engine/ios/InkEngine.m"; sourceTree = "<group>"; };
 		B66666666666666666666666 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "../modules/inkform-engine/ios/InkDocuments.m"; sourceTree = "<group>"; };
+		B88888888888888888888888 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "../modules/inkform-engine/ios/InkSync.m"; sourceTree = "<group>"; };
 		B44444444444444444444444 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "../modules/inkform-engine/ios/InkLive.m"; sourceTree = "<group>"; };
 		B22222222222222222222222 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "../modules/inkform-engine/ios/InkOutput.m"; sourceTree = "<group>"; };
 		A44444444444444444444444 = {isa = PBXFileReference; lastKnownFileType = image.png; path = ../assets/aurora.png; sourceTree = "<group>"; };
@@ -57,6 +59,7 @@
 				C11111111111111111111111,
 				A22222222222222222222222,
 				B66666666666666666666666,
+				B88888888888888888888888,
 				B44444444444444444444444,
 				B22222222222222222222222,
 				A44444444444444444444444,
@@ -281,6 +284,7 @@
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
 				A11111111111111111111111,
 				B55555555555555555555555,
+				B77777777777777777777777,
 				B33333333333333333333333,
 				B11111111111111111111111,
 				761780EF2CA45674006654EF /* SceneDelegate.swift in Sources */,

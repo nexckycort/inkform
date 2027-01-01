@@ -352,6 +352,7 @@ type LayerProps = Edits & {
   root: string
   index: number
   select: (i: number) => void
+  editText: () => void
   add: () => void
   tryPhoto: () => void
   split: () => void
@@ -365,6 +366,7 @@ export function Layers({
   index,
   select,
   add,
+  editText,
   tryPhoto,
   split,
 }: LayerProps) {
@@ -479,9 +481,9 @@ export function Layers({
       </ScrollView>
       <View style={s.spread}>
         <Button
-          label='Try on photo'
+          label={current.lettering ? 'Edit lettering' : 'Try on photo'}
           style={{ paddingHorizontal: 8 }}
-          onPress={tryPhoto}
+          onPress={current.lettering ? editText : tryPhoto}
         />
         <Button
           label='Ink on skin'

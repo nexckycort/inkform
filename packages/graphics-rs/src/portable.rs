@@ -58,8 +58,15 @@ fn save(root: &Path, data: &Value) -> Result<Value> {
         out.write_all(&(manifest.len() as u32).to_le_bytes())?;
         out.write_all(&manifest)?;
         let mut total = 12 + manifest.len() as u64;
+        let mut pixels = 0u64;
         for src in files {
-            let mut input = fs::File::open(file(root, &src)?)?;
+            let path = file(root, &src)?;
+            let (width, height) = image::image_dimensions(&path)?;
+            pixels += u64::from(width) * u64::from(height);
+            if pixels > 256_000_000 || width.max(height) > 4096 {
+                return Err("Project images too large".into());
+            }
+            let mut input = fs::File::open(path)?;
             let len = input.metadata()?.len();
             total += len + 4;
             if total > LIMIT {

@@ -1,6 +1,8 @@
 import {
   tryOn,
+  removeMask,
   type ImageFile,
+  type LetteringSpec,
   editLayer,
   type PrintOptions,
   aimLight,
@@ -53,6 +55,7 @@ import {
   saveFile,
   keepCanvas,
 } from './studio-menu'
+import { SyncSheet } from './sync-sheet'
 import { Angle, BrushTools, Layers, Lighting, Tool, Toolbar } from './tools'
 import { WrapPanel } from './wrap-panel'
 
@@ -66,7 +69,9 @@ export default function Editor({
   root: string
 }) {
   const { t } = useLocale()
-  const [sheet, show] = useState<'menu' | 'library' | 'lettering' | 'live'>()
+  const [sheet, show] = useState<
+    'menu' | 'library' | 'lettering' | 'live' | 'sync' | 'editText'
+  >()
   const close = () => show(undefined)
   const [project, setProject] = useState(studio)
   const [tool, choose] = useState<Tool>('light')
@@ -145,11 +150,18 @@ export default function Editor({
     setGlobalLight(true)
     choose('light')
   }
-  function addImage(image: ImageFile, name: string) {
+  function addImage(image: ImageFile, name: string, lettering?: LetteringSpec) {
     apply(
       {
         ...base,
-        layers: [...base.layers, { ...layer(image.file, name), scale: 0.6 }],
+        layers: [
+          ...base.layers,
+          {
+            ...layer(image.file, name),
+            ...(lettering ? { lettering } : {}),
+            scale: 0.6,
+          },
+        ],
       },
       'New layer'
     )
@@ -157,7 +169,8 @@ export default function Editor({
     choose('layers')
   }
   function perform(action: StudioAction) {
-    if (action === 'library' || action === 'lettering') return show(action)
+    if (action === 'library' || action === 'lettering' || action === 'sync')
+      return show(action)
     close()
     void task('Preparing project', async () => {
       if (action === 'save') return saveFile(project)
@@ -294,6 +307,7 @@ export default function Editor({
         index={index}
         select={select}
         tryPhoto={tryPhoto}
+        editText={() => show('editText')}
         add={() => perform('add')}
         split={() => process('split')}
       />
@@ -480,12 +494,27 @@ export default function Editor({
           perform={perform}
         />
       )}
+      {sheet === 'sync' && (
+        <SyncSheet project={project} load={load} close={close} />
+      )}
       {sheet === 'library' && (
         <Library project={project} root={root} load={load} close={close} />
       )}
-      {sheet === 'lettering' && (
+      {(sheet === 'lettering' || sheet === 'editText') && (
         <Lettering
-          add={(image) => addImage(image, 'Lettering')}
+          initial={sheet === 'editText' ? active.lettering : undefined}
+          masked={sheet === 'editText' && !!active.mask}
+          add={(image, lettering) => {
+            if (sheet === 'editText') {
+              apply(
+                editLayer(removeMask(base, index), index, {
+                  file: image.file,
+                  lettering,
+                }),
+                'Update lettering'
+              )
+            } else addImage(image, 'Lettering', lettering)
+          }}
           close={close}
         />
       )}

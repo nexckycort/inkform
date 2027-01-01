@@ -20,6 +20,22 @@ const light = Schema.Struct({
 const lights = Schema.Tuple([light, light])
 const asset = Schema.String.check(Schema.isPattern(/^(aurora|[0-9]+)\.png$/))
 const layer = Schema.Struct({
+  lettering: Schema.optionalKey(
+    Schema.Struct({
+      text: Schema.String.check(
+        Schema.isBetweenLength(1, 80),
+        Schema.isPattern(/^(?:[^\r\n]*\n){0,3}[^\r\n]*$/)
+      ),
+      font: Schema.Literals([
+        'Script',
+        'Hand',
+        'Serif',
+        'Mono',
+        'Heavy',
+        'Narrow',
+      ]),
+    })
+  ),
   mask: Schema.optionalKey(asset),
   wrap: Schema.optionalKey(wrap),
   file: asset,

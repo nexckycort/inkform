@@ -18,7 +18,12 @@ export {
   type Channel,
   type Light,
 } from './adjustments.ts'
+export type LetteringSpec = {
+  text: string
+  font: 'Script' | 'Hand' | 'Serif' | 'Mono' | 'Heavy' | 'Narrow'
+}
 export type Layer = {
+  lettering?: LetteringSpec
   mask?: string
   name: string
   file: string

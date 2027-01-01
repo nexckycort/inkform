@@ -224,3 +224,24 @@ test('v4 history migrates without inventing masks, and v5 preserves mask referen
     decodeStudio(commit(next, { ...base, width: 4097 }, 'Oversize'))
   ).toThrow()
 })
+
+test('editable lettering persists with the rasterized source in saved designs', () => {
+  const state = sample()
+  const base = state.entries[1]!.scene
+  const letter = editLayer(base, 0, {
+    lettering: { font: 'Script', text: 'Moon\nRose' },
+  })
+  const project = commit(state, letter, 'Lettering')
+  expect(decodeStudio(JSON.parse(JSON.stringify(project)))).toEqual(project)
+  expect(() =>
+    decodeStudio(
+      commit(
+        state,
+        editLayer(base, 0, {
+          lettering: { font: 'Hand', text: 'x'.repeat(81) },
+        }),
+        'Too long'
+      )
+    )
+  ).toThrow()
+})

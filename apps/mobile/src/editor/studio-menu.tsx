@@ -37,6 +37,9 @@ export async function keepCanvas(project: Studio, name: string) {
 
 export async function openFile() {
   if (!(await NativeModules.InkDocuments.open())) return undefined
+  return restoreIncoming()
+}
+export async function restoreIncoming() {
   try {
     const manifest = await run('inspect')
     decodeStudio(manifest)
@@ -59,6 +62,7 @@ export type StudioAction =
   | 'lettering'
   | 'open'
   | 'save'
+  | 'sync'
 export function StudioMenu({
   close,
   perform,
@@ -81,7 +85,8 @@ export function StudioMenu({
     ['gallery', 'New from gallery', ImagePlus],
     ['add', 'Add photo', Layers],
     ['lettering', 'Add lettering', Type],
-    ['open', 'Open project file', FolderSync],
+    ['sync', 'Sync folder', FolderSync],
+    ['open', 'Open project file', FolderOpen],
     ['save', 'Save project file', Save],
     ['sample', 'Sample project', ImagePlus],
   ] as const
