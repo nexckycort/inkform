@@ -41,7 +41,7 @@ test('branching from original drops redo and bounded history keeps original', ()
 test('project schema accepts saved projects and rejects corrupt or newer versions', () => {
   const current = sample()
   expect(decodeStudio(JSON.parse(JSON.stringify(current)))).toEqual(current)
-  expect(() => decodeStudio({ ...current, version: 4 })).toThrow('Update')
+  expect(() => decodeStudio({ ...current, version: 5 })).toThrow('Update')
   expect(() => decodeStudio({ ...current, index: 87 })).toThrow()
   expect(() => decodeStudio({})).toThrow()
 })
@@ -160,4 +160,49 @@ test('photo placement keeps the editable design available one step back', () => 
   expect(preview.layers[0]).toMatchObject({ file: photo.file, ink: false })
   expect(preview.layers[1]).toMatchObject({ file: design.file, ink: true })
   expect(decodeStudio(next)).toEqual(next)
+})
+
+test('v3 placement migrates flat and wrap changes stay local to the layer and history entry', () => {
+  const photo = tryOn(
+    { file: '1.png', width: 350, height: 500 },
+    { file: '2.png', width: 100, height: 300 }
+  )
+  const old = JSON.parse(
+    JSON.stringify(commit(sample(), photo, 'Try on photo'))
+  )
+  old.version = 3
+  for (const entry of old.entries)
+    for (const item of entry.scene.layers) delete item.wrap
+  const migrated = decodeStudio(old)
+  const base = migrated.entries[migrated.index]!.scene
+  expect(base).toEqual(photo)
+  expect(base.layers[0]!.wrap).not.toBe(base.layers[1]!.wrap)
+  const wrap = { curve: 0.77, taper: 0.36, bend: -0.28, dome: 0.3 }
+  const next = editLayer(base, 1, { wrap })
+  const history = commit(migrated, next, 'Wrap')
+  expect(next.layers[0]).toBe(base.layers[0])
+  expect(base.layers[1]!.wrap.curve).toBe(0)
+  expect(decodeStudio(JSON.parse(JSON.stringify(history)))).toEqual(history)
+  expect(
+    commit(history, editLayer(next, 1, { wrap: { ...wrap } }), 'Repeat')
+  ).toBe(history)
+  expect(() => decodeStudio({ ...old, version: 4 })).toThrow(
+    'Missing anatomical wrap'
+  )
+  for (const bad of [
+    { curve: -0.1 },
+    { taper: 1.1 },
+    { dome: 2 },
+    { bend: -1.1 },
+  ]) {
+    expect(() =>
+      decodeStudio(
+        commit(
+          migrated,
+          editLayer(base, 1, { wrap: { ...wrap, ...bad } }),
+          'Invalid'
+        )
+      )
+    ).toThrow()
+  }
 })

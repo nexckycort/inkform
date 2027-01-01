@@ -1,8 +1,10 @@
 mod bridge;
 mod color;
+mod fit;
 mod print;
 mod render;
 mod stencil;
+mod wrap;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use render::Scene;
 use serde::Deserialize;
@@ -175,6 +177,10 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     }
     let scene: Scene = serde_json::from_value(req["scene"].clone())?;
     let (w, h) = scene.dimensions(3072)?;
+    if op == "fitWrap" {
+        let index = req["index"].as_u64().ok_or("Choose a design layer")?;
+        return scene.fit_wrap(root, index as usize);
+    }
     if op == "layout" {
         return Ok(serde_json::to_value(print::plan(&req["print"], w, h)?)?);
     }

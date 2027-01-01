@@ -2,6 +2,7 @@ import * as Schema from 'effect/Schema'
 import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
 import type { Studio } from './index.ts'
 import { stencilPresets } from './stencil.ts'
+import { wrapProfiles } from './wrap.ts'
 const unit = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
 const coordinate = Schema.Number.check(
   Schema.isBetween({ minimum: -1, maximum: 1 })
@@ -16,7 +17,14 @@ const light = Schema.Struct({
   color: Schema.Tuple([unit, unit, unit]),
 })
 const lights = Schema.Tuple([light, light])
+const wrap = Schema.Struct({
+  curve: unit,
+  taper: coordinate,
+  bend: coordinate,
+  dome: unit,
+})
 const layer = Schema.Struct({
+  wrap: Schema.optionalKey(wrap),
   file: Schema.String.check(Schema.isPattern(/^(aurora|[0-9]+)\.png$/)),
   name: Schema.String,
   visible: Schema.Boolean,
@@ -48,9 +56,9 @@ const scene = Schema.Struct({
     Schema.Struct({ detail: unit, weight: unit, shade: unit })
   ),
 })
-export const PROJECT_VERSION = 3
+export const PROJECT_VERSION = 4
 const studio = Schema.Struct({
-  version: Schema.Literals([1, 2, PROJECT_VERSION]),
+  version: Schema.Literals([1, 2, 3, PROJECT_VERSION]),
   index: Schema.Int,
   entries: Schema.Array(Schema.Struct({ title: Schema.String, scene })).check(
     Schema.isBetweenLength(1, 60)
@@ -72,7 +80,7 @@ export function decodeStudio(value: unknown): Studio {
     ...project,
     version: PROJECT_VERSION,
     entries: project.entries.map((entry) => {
-      if (project.version === 3 && !entry.scene.stencil)
+      if (project.version >= 3 && !entry.scene.stencil)
         throw new Error('Missing stencil settings')
       return {
         title: entry.title,
@@ -82,11 +90,17 @@ export function decodeStudio(value: unknown): Studio {
           stencil: { ...(entry.scene.stencil ?? stencilPresets.Fine) },
           layers: entry.scene.layers.map((item) => {
             if (
-              project.version === 3 &&
+              project.version >= 3 &&
               (item.ink === undefined || item.flip === undefined)
             )
               throw new Error('Missing layer placement')
+            if (project.version === 4 && !item.wrap)
+              throw new Error('Missing anatomical wrap')
             const placement = {
+              wrap:
+                project.version < 4
+                  ? { ...wrapProfiles.Flat }
+                  : { ...item.wrap! },
               ink: item.ink ?? false,
               flip: item.flip ?? false,
             }
@@ -135,6 +149,17 @@ const crop = Schema.Struct({
   height: dimension,
 })
 export const engineDecoders = {
+  fitWrap: Schema.decodeUnknownSync(
+    Schema.Struct({
+      x: coordinate,
+      y: coordinate,
+      rotation: Schema.Number.check(
+        Schema.isBetween({ minimum: -180, maximum: 180 })
+      ),
+      scale: layer.fields.scale,
+      wrap,
+    })
+  ),
   bounds: Schema.decodeUnknownSync(crop),
   open: Schema.decodeUnknownSync(
     Schema.Struct({ root: Schema.String, data: Schema.Unknown })

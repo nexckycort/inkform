@@ -24,6 +24,8 @@ pub struct Layer {
     #[serde(default)]
     flip: bool,
     #[serde(default)]
+    wrap: crate::wrap::Wrap,
+    #[serde(default)]
     lights: Vec<Light>,
 }
 #[derive(Deserialize, Clone, PartialEq)]
@@ -198,11 +200,40 @@ impl Scene {
         {
             return Err("Project exceeds supported limits".into());
         }
+        for layer in &self.layers {
+            layer.wrap.validate()?;
+        }
         let f = (limit as f32 / self.width.max(self.height) as f32).min(1.);
         Ok((
             ((self.width as f32 * f).round() as u32).max(1),
             ((self.height as f32 * f).round() as u32).max(1),
         ))
+    }
+    pub fn fit_wrap(mut self, root: &Path, index: usize) -> Result<serde_json::Value> {
+        if index == 0
+            || index >= self.layers.len()
+            || !self.layers[index].visible
+            || !self.layers[..index]
+                .iter()
+                .any(|l| l.visible && l.opacity > 0.)
+        {
+            return Err("Place a visible design over a photo first.".into());
+        }
+        if self.angle != [0., 0.] {
+            return Err("Auto fit needs a flat background.".into());
+        }
+        let (w, h) = self.dimensions(420)?;
+        let design = self.layers.remove(index);
+        self.layers.truncate(index);
+        let size = image::image_dimensions(file(root, &design.file)?)?;
+        let photo = self.compose(root, w, h, false)?;
+        crate::fit::estimate(
+            &photo,
+            size,
+            [design.x, design.y],
+            design.rotation,
+            design.wrap,
+        )
     }
     pub fn render(&self, root: &Path, w: u32, h: u32, draft: bool) -> Result<RgbaImage> {
         let lighting = Lighting::new(&self.lights);
@@ -278,10 +309,11 @@ impl Scene {
         let (wf, hf) = (w as f32, h as f32);
         let [yaw, pitch] = self.angle;
         let flat = yaw == 0. && pitch == 0.;
+        let reduced = draft || w < self.width || h < self.height;
         for layer in self.layers.iter().filter(|l| l.visible && l.opacity > 0.) {
             let path = file(root, &layer.file)?;
             let preview = path.with_extension("preview.png");
-            let src = read(if w.max(h) <= 1080 && preview.exists() {
+            let src = read(if reduced && w.max(h) <= 1080 && preview.exists() {
                 preview
             } else {
                 path
@@ -289,7 +321,9 @@ impl Scene {
             let (sw, sh) = (src.width() as f32, src.height() as f32);
             let (sn, cs) = layer.rotation.to_radians().sin_cos();
             let fit = layer.scale.max(0.01) * (wf / sw).min(hf / sh);
+            let wrap = layer.wrap.projection(sw, sh);
             let identity = flat
+                && wrap.is_none()
                 && !layer.flip
                 && !layer.ink
                 && layer.scale == 1.
@@ -314,8 +348,17 @@ impl Scene {
                 }
                 let (dx, dy) = ((u - layer.x) * wf, (v - layer.y) * hf);
                 let local_x = (cs * dx + sn * dy) / fit;
+                let local_y = (-sn * dx + cs * dy) / fit;
+                let (local_x, local_y) = if let Some(projection) = &wrap {
+                    let Some(source) = projection.source(local_x, local_y) else {
+                        continue;
+                    };
+                    source
+                } else {
+                    (local_x, local_y)
+                };
                 let sx = (if layer.flip { -local_x } else { local_x }) + sw * 0.5;
-                let sy = (-sn * dx + cs * dy) / fit + sh * 0.5;
+                let sy = local_y + sh * 0.5;
                 if sx < 0. || sy < 0. || sx >= sw || sy >= sh {
                     continue;
                 }

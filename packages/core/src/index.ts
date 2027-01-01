@@ -1,3 +1,5 @@
+import { wrapProfiles, type Wrap } from './wrap.ts'
+export { wrapProfiles, type Wrap } from './wrap.ts'
 import { stencilPresets, type Stencil } from './stencil.ts'
 export { stencilPresets, type Stencil } from './stencil.ts'
 import {
@@ -27,6 +29,7 @@ export type Layer = {
   rotation: number
   ink: boolean
   flip: boolean
+  wrap: Wrap
   grade: Grade
   lights: Light[]
 }
@@ -43,7 +46,7 @@ export type Scene = {
 }
 export type Stroke = { points: number[][]; size: number; restore: boolean }
 export type Entry = { title: string; scene: Scene }
-export type Studio = { version: 3; entries: Entry[]; index: number }
+export type Studio = { version: 4; entries: Entry[]; index: number }
 export const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(v, b))
 export const layer = (file: string, name = 'Original'): Layer => ({
@@ -57,6 +60,7 @@ export const layer = (file: string, name = 'Original'): Layer => ({
   rotation: 0,
   ink: false,
   flip: false,
+  wrap: { ...wrapProfiles.Flat },
   grade: neutralGrade(),
   lights: defaultLights(),
 })
@@ -73,7 +77,7 @@ export function scene(image: ImageFile): Scene {
   }
 }
 export const initial = (image: ImageFile): Studio => ({
-  version: 3,
+  version: 4,
   index: 0,
   entries: [{ title: 'Original', scene: scene(image) }],
 })
@@ -96,7 +100,7 @@ export function commit(state: Studio, next: Scene, title: string): Studio {
     { title, scene: next },
   ]
   if (entries.length > 60) entries.splice(1, 1)
-  return { version: 3, entries, index: entries.length - 1 }
+  return { version: 4, entries, index: entries.length - 1 }
 }
 export function replace<T>(arr: T[], i: number, delta: Partial<T>) {
   return arr.map((it, j) => (j === i ? { ...it, ...delta } : it))

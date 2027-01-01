@@ -1,3 +1,4 @@
+mod anatomical;
 use super::*;
 use image::Rgba;
 fn scene(name: &str, w: u32, h: u32) -> Value {
