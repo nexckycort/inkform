@@ -1,4 +1,21 @@
 export const output = {
+  'Bluetooth beta · Brother PJ-863 or PJ-883. Choose Letter, 300 dpi and one portrait sheet.':
+    'Bluetooth beta · Brother PJ-863 o PJ-883. Elige Carta, 300 ppp y una hoja vertical.',
+  'Paired Bluetooth printers': 'Impresoras Bluetooth vinculadas',
+  'Please wait…': 'Espera un momento…',
+  'Allow nearby devices to list paired printers.':
+    'Permite el acceso a dispositivos cercanos para ver las impresoras vinculadas.',
+  'Turn on Bluetooth and pair a PJ-863 or PJ-883 in Android settings.':
+    'Activa Bluetooth y vincula una PJ-863 o PJ-883 en los ajustes de Android.',
+  'Could not list paired printers.':
+    'No se pudieron consultar las impresoras vinculadas.',
+  'Data sent. Check the printed sheet.':
+    'Datos enviados. Revisa la hoja impresa.',
+  'Could not complete the transfer. Check the printer before retrying.':
+    'No se pudo completar el envío. Revisa la impresora antes de volver a intentarlo.',
+  'Send one Letter sheet to this printer? Confirm the model and load thermal cut-sheet paper.':
+    '¿Enviar una hoja tamaño Carta a esta impresora? Confirma el modelo y carga una hoja de papel térmico.',
+  Send: 'Enviar',
   'Printer calibration': 'Calibración de impresora',
   'Could not save printer profiles.':
     'No se pudieron guardar los perfiles de impresora.',

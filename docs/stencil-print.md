@@ -34,3 +34,22 @@ The correction assumes uniform scaling on both axes. It applies to printed and s
 Use full size or 100% print scale with no additional page fitting. Measure the 50 mm bar and inspect page seams against the 8 mm overlap. Check the same fine line, shaded portrait and solid drawing at both thermal resolutions. Compare separated marks against the combined print. Measure a straight line of known width and verify a multi-size proof against its intended dimensions.
 
 Run `bun test packages/core/src/stencil.test.ts` and `cargo test --release --manifest-path packages/graphics-rs/Cargo.toml print` for saved settings, profile validation, digital geometry, path tracing, one-bit PDF resources and registered passes. Physical printer accuracy and device-specific scaling need hardware validation.
+
+## Direct Bluetooth printing on Android
+
+This experimental path targets Brother PJ-863 and PJ-883 only. Physical printer behavior remains unverified. Follow the [Brother raster command reference](https://download.brother.com/welcome/docp000660/cv_pj_eng_raster_130.pdf) and [PocketJet specifications](https://support.brother.com/g/s/es/htmldoc/mprint/pj800/uken/PDF/PDF.pdf#page=188) for device setup and supported protocols.
+
+1. Pair the printer in Android settings using Bluetooth Classic. Keep its model name visible. Configure cut-sheet mode and load Letter thermal paper.
+2. Choose **Print PDF**, **Letter**, **Artwork** and **300 dpi**. Use a single portrait sheet. Select the matching calibration profile or start with **No correction**.
+3. Tap **Paired Bluetooth printers**. Allow nearby devices when asked. Inkform lists paired devices by model name and the last two address bytes. A name can be changed, so confirm the actual printer before tapping **Send**.
+4. Check the paper before retrying. The app reports data delivery to the socket. It cannot confirm paper feed, ink coverage or print completion. Measure the guide and inspect orientation, edge clipping and fine lines.
+
+Android renders the exported PDF locally at 300 dpi, centered in a 2464 × 3200 dot printable area. The app sends monochrome raster commands over SPP. No scanning, pairing, or address storage is performed by Inkform. For other printers, page layouts and iOS use **Print now** or **Share PDF**.
+
+To test the byte stream without hardware, run the following from the repository root.
+
+```sh
+cd apps/mobile/modules/inkform-engine
+kotlinc android/PocketJetRaster.kt tests/PocketJetRasterTest.kt -include-runtime -d /tmp/pocketjet.jar
+java -jar /tmp/pocketjet.jar
+```

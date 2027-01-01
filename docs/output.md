@@ -13,11 +13,11 @@ Check the spelling before choosing Add lettering. Inkform saves a PNG with the c
 ## Print a PDF
 
 1. Select the PDF paper size and design dimensions. Check the automatic orientation in the export preview. Check whether the transfer needs mirroring. Enable mirroring only once across the app and printer.
-2. For a thermal printer, match the PDF resolution to the printer when using the 203 or 300 dpi option. Confirm the paper size is supported. A thermal export controls the artwork in the PDF. The printer still needs an Android print service or AirPrint support on iOS.
+2. For a thermal printer, match the PDF resolution to the printer when using the 203 or 300 dpi option. Confirm the paper size is supported. A thermal export controls the artwork in the PDF. System printing needs an Android print service or AirPrint support on iOS.
 3. Open system printing and choose the printer. Check paper, orientation, page count and single-sided output. Choose actual size or 100% when available and disable automatic scaling. The service can override page settings.
 4. Print one test page and measure the 50 mm guide. If it differs, check paper and scaling before continuing. Align the marks on tiled pages with 8 mm of overlap.
 
-Inkform passes the original PDF to the system. If a thermal printer only accepts jobs from its manufacturer's app, use Share PDF and open the file in a compatible app. Inkform does not pair directly over Bluetooth or send proprietary printer commands.
+Inkform passes the original PDF to the system. If a thermal printer only accepts jobs from its manufacturer's app, use Share PDF and open the file in a compatible app. For the Android PocketJet beta, see [direct Bluetooth printing](stencil-print.md#direct-bluetooth-printing-on-android).
 
 ## Native contract
 

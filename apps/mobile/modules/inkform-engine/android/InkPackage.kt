@@ -100,6 +100,7 @@ class InkPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext) = listOf<NativeModule>(
         InkEngine(reactContext),
         InkOutput(reactContext),
+        InkPocketJet(reactContext),
         InkDocuments(reactContext),
         InkSync(reactContext),
         LiveFiles(reactContext)

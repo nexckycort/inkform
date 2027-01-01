@@ -16,6 +16,7 @@ import { run } from '../../modules/inkform-engine/src'
 import { Button, s, Title } from '../components/ui'
 import { Text, TextInput, Alert, useLocale } from '../locale'
 import { calibrate, type Printer } from './calibration'
+import { PocketJet } from './pocketjet'
 import { PrinterProfiles } from './printer-profiles'
 import { Proof } from './proof'
 
@@ -457,6 +458,22 @@ export function ExportSheet({ scene, close, share }: Props) {
                   </Text>
                 )}
               </>
+            )}
+            {pdf && Platform.OS === 'android' && (
+              <PocketJet
+                scene={scene}
+                print={
+                  !measuring &&
+                  paper === 'Letter' &&
+                  thermal === 300 &&
+                  !separate &&
+                  plan &&
+                  plan.cols * plan.rows === 1 &&
+                  plan.paperWidth < plan.paperHeight
+                    ? options
+                    : undefined
+                }
+              />
             )}
             {pdf && (
               <Button
