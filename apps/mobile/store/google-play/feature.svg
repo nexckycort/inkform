@@ -14,10 +14,10 @@
       <use xlink:href="#arc" y="42"/><use xlink:href="#arc" y="49"/>
     </g>
   </defs>
-  <path fill="#101113" d="M0 0h1024v500H0z"/>
+  <path fill="#090a0c" d="M0 0h1024v500H0z"/>
   <circle cx="790" cy="250" r="193" fill="url(#halo)"/>
   <circle cx="790" cy="250" r="216" fill="none" stroke="#64efd1" stroke-dasharray="2 9"/>
-  <g stroke="#101113" stroke-width="4">
+  <g stroke="#090a0c" stroke-width="4">
     <use xlink:href="#lines" y="-112"/><use xlink:href="#lines" y="-56"/>
     <use xlink:href="#lines"/><use xlink:href="#lines" y="56"/>
     <use xlink:href="#lines" y="112"/>
