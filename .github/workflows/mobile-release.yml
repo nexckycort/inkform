@@ -1,0 +1,98 @@
+name: Mobile release
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        options: [all, android, ios]
+        default: all
+        required: true
+      submit:
+        description: Send builds to Play internal and production, and TestFlight
+        type: boolean
+        default: false
+  push:
+    tags: ['mobile/v*']
+permissions:
+  contents: read
+concurrency:
+  group: mobile-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/mobile/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'ios' && '["ios"]' || inputs.platform == 'android' && '["android"]' || '["android","ios"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm tc && pnpm test && pnpm test:rust
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Android and Rust targets
+        if: matrix.platform == 'android'
+        run: |
+          rustup target add aarch64-linux-android x86_64-linux-android
+          sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+      - name: Install iOS Rust target
+        if: matrix.platform == 'ios'
+        run: rustup target add aarch64-apple-ios
+      - name: Install EAS CLI
+        run: npm install --global eas-cli@27.5.0
+      - name: Build with Expo credentials
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          PLATFORM: ${{ matrix.platform }}
+          EXT: ${{ matrix.platform == 'ios' && 'ipa' || 'aab' }}
+          GRADLE_OPTS: -Dorg.gradle.workers.max=2
+        run: |
+          eas build --local --platform "$PLATFORM" --profile production --non-interactive --output "$RUNNER_TEMP/inkform.$EXT"
+          if [ "$EXT" = aab ]; then
+            jarsigner -verify "$RUNNER_TEMP/inkform.aab"
+            keytool -printcert -jarfile "$RUNNER_TEMP/inkform.aab" | grep -F 'CN=Inkform Upload'
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inkform-${{ github.run_number }}-${{ matrix.platform == 'ios' && 'ipa' || 'aab' }}
+          path: ${{ runner.temp }}/inkform.${{ matrix.platform == 'ios' && 'ipa' || 'aab' }}
+          retention-days: 14
+          if-no-files-found: error
+      - name: Submit to TestFlight
+        if: matrix.platform == 'ios' && (inputs.submit || github.event_name == 'push')
+        env:
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          umask 077
+          dir="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$dir"
+          trap 'rm -f "$dir/AuthKey_$ASC_KEY_ID.p8"' EXIT
+          printf '%s\n' "$ASC_API_KEY_P8" > "$dir/AuthKey_$ASC_KEY_ID.p8"
+          xcrun altool --upload-app --type ios --file "$RUNNER_TEMP/inkform.ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+  submit-android:
+    needs: build
+    if: inputs.platform != 'ios' && (inputs.submit || github.event_name == 'push')
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/play-upload.yml
+    with:
+      version: ${{ format('{0}', github.run_number) }}
