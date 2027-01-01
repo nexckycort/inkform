@@ -1,0 +1,95 @@
+export const output = {
+  'Keep both SVG dimensions within 150 cm.':
+    'Limita el ancho y el alto del SVG a 150 cm.',
+  'Export design': 'Exportar diseño',
+  'Preparing print': 'Preparando impresión',
+  'Exporting PNG': 'Exportando PNG',
+  'Trim white margins': 'Recortar márgenes blancos',
+  'Could not measure the artwork.': 'No se pudo medir el diseño.',
+  'Could not size the print.': 'No se pudo calcular el tamaño de impresión.',
+  'PNG image': 'Imagen PNG',
+  'Print PDF': 'Imprimir PDF',
+  Letter: 'Carta',
+  'Measuring…': 'Midiendo…',
+  'Trim margins': 'Recortar márgenes',
+  'Mirror transfer': 'Reflejar diseño',
+  Width: 'Ancho',
+  Height: 'Alto',
+  in: 'pulg',
+  'Print width in cm': 'Ancho de impresión en centímetros',
+  'Print height in cm': 'Alto de impresión en centímetros',
+  'Print width in in': 'Ancho de impresión en pulgadas',
+  'Print height in in': 'Alto de impresión en pulgadas',
+  sheet: 'hoja',
+  sheets: 'hojas',
+  Landscape: 'Horizontal',
+  'Portrait orientation': 'Vertical',
+  'Choose a size from 1 to 150 cm.': 'Elige un tamaño de 1 a 150 cm.',
+  'Calculating…': 'Calculando…',
+  'Low resolution at this size. Check fine lines before transfer.':
+    'La resolución es baja para este tamaño. Revisa las líneas finas antes de transferir.',
+  'Print at 100% and measure the 50 mm guide.':
+    'Imprime al 100 % y mide la guía de 50 mm.',
+  ' Align the marks with 8 mm of overlap.':
+    ' Alinea las marcas con 8 mm de solapamiento.',
+  'Full project resolution': 'Resolución completa del proyecto',
+  dpi: 'ppp',
+  ppi: 'ppp',
+  'Share PNG': 'Compartir PNG',
+  'Share PDF': 'Compartir PDF',
+  'Share SVG': 'Compartir SVG',
+  Paper: 'Papel',
+  Transparent: 'Transparente',
+  'Ink only': 'Solo tinta',
+  Artwork: 'Diseño',
+  Separate: 'Separar',
+  Proofs: 'Pruebas',
+  Legal: 'Legal',
+  Tabloid: 'Tabloide',
+  'Trace dark shapes as closed paths. White areas stay transparent.':
+    'Traza las formas oscuras con contornos cerrados. Las zonas blancas quedan transparentes.',
+  "Three sizes on one sheet at 100%, 85% and 70%. Uses the artwork's line weight.":
+    'Tres tamaños en una hoja al 100 %, 85 % y 70 %. Se conserva el grosor de línea del diseño.',
+  'Print aligned outlines, fine details and shadow dots on separate sheets.':
+    'Imprime los contornos, los detalles finos y los puntos de sombra alineados en hojas separadas.',
+  'Use Stencil with shadow dots to separate outlines, details and shading.':
+    'Usa Plantilla con puntos de sombra para separar los contornos, los detalles y el sombreado.',
+  Standard: 'Estándar',
+  'Thermal profiles use one-bit black and white. Choose your printer resolution.':
+    'Los perfiles térmicos usan blanco y negro de un bit. Elige la resolución de tu impresora.',
+  'Target line width · rounded to source pixels':
+    'Grosor de línea deseado · redondeado a píxeles de origen',
+  'Remove white from the entire design, including highlights.':
+    'Elimina el blanco de todo el diseño, incluidos los reflejos.',
+  'Print now': 'Imprimir ahora',
+  'Choose a 203 or 300 dpi printer.': 'Elige una impresora de 203 o 300 ppp.',
+  'Line width outside the 1 to 32 pixel range at this size.':
+    'A este tamaño, el grosor de línea está fuera del intervalo de 1 a 32 píxeles.',
+  'Choose PDF for thermal, proof or separated pages.':
+    'Elige PDF para impresión térmica, pruebas o páginas separadas.',
+  'Size proofs require the original line weight and combined artwork.':
+    'Las pruebas de tamaño requieren el grosor de línea original y el diseño combinado.',
+  'Reduce the size or choose larger paper for all three proofs.':
+    'Reduce el tamaño o elige papel más grande para que quepan las tres pruebas.',
+  'Reduce thermal print size or switch to standard PDF.':
+    'Reduce el tamaño de la impresión térmica o cambia a PDF estándar.',
+  'Broken stencil contour': 'El contorno de la plantilla está abierto',
+  'Too many paths. Reduce detail or remove shadow dots.':
+    'Hay demasiados trazados. Reduce el detalle o quita los puntos de sombra.',
+  'No dark shapes found. Increase the stencil contrast.':
+    'No se encontraron formas oscuras. Aumenta el contraste de la plantilla.',
+  'Select Stencil to adjust printed lines or separate passes.':
+    'Elige Plantilla para ajustar las líneas impresas o separar las pasadas.',
+  'Increase Shadow dots before separating passes.':
+    'Aumenta los puntos de sombra antes de separar las pasadas.',
+  'Choose an exported PDF.': 'Elige un PDF exportado.',
+  'Open Inkform to print.': 'Abre Inkform para imprimir.',
+  'System printing is unavailable.':
+    'La impresión del sistema no está disponible.',
+  'System printing is unavailable for this PDF.':
+    'La impresión del sistema no está disponible para este PDF.',
+  'Could not open the print dialog.':
+    'No se pudo abrir el diálogo de impresión.',
+  'Could not send the PDF to the print service.':
+    'No se pudo enviar el PDF al servicio de impresión.',
+} as const
