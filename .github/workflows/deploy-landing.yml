@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -39,6 +40,7 @@ jobs:
         with:
           bun-version: 1.5.0
       - run: pnpm install --frozen-lockfile --filter '@inkform/landing...'
+      - run: pnpm --filter @inkform/landing test
       - run: pnpm --filter @inkform/landing run build
       - name: Deploy to Cloudflare Pages
         working-directory: apps/landing
@@ -46,8 +48,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::notice::Pages credentials are not configured. Build only."
-            exit 0
-          fi
-          pnpm exec wrangler pages deploy dist --branch main --commit-hash "$GITHUB_SHA"
+          : "${CLOUDFLARE_API_TOKEN:?Missing Pages deployment token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          pnpm exec wrangler pages deploy dist --project-name inkform-landing --branch main --commit-hash "$GITHUB_SHA"

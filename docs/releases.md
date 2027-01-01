@@ -42,7 +42,7 @@ Use the static Cloudflare Pages site for the public listing.
 
 | Language | Marketing and support | Privacy policy |
 | --- | --- | --- |
-| English | [Inkform](https://inkform-landing.pages.dev/en/) | [Privacy](https://inkform-landing.pages.dev/privacy/) |
-| Spanish | [Inkform](https://inkform-landing.pages.dev/) | [Privacy](https://inkform-landing.pages.dev/privacidad/) |
+| English | [Inkform](https://inkform.evuo.cc/en/) | [Privacy](https://inkform.evuo.cc/privacy/) |
+| Spanish | [Inkform](https://inkform.evuo.cc/) | [Privacy](https://inkform.evuo.cc/privacidad/) |
 
 The previous [GitHub Pages URL](https://nexckycort.github.io/inkform/privacy.html) remains available for existing listings. See the [landing guide](../apps/landing/README.md) for publishing and translation instructions.

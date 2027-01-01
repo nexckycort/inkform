@@ -25,3 +25,11 @@ test('the site deploys only static assets to Pages', () => {
   expect(config).not.toContain('"main"')
   expect(read('astro.config.mjs')).not.toContain('adapter:')
 })
+
+test('search engines use the custom domain for the site and sitemap', () => {
+  const origin = 'https://inkform.evuo.cc'
+  expect(read('astro.config.mjs')).toContain("site: '" + origin + "'")
+  expect(read('public/robots.txt')).toContain(
+    'Sitemap: ' + origin + '/sitemap-index.xml'
+  )
+})

@@ -8,6 +8,6 @@ Use Node 24 or later with pnpm from the repository root.
 - `pnpm --filter @inkform/landing build` produces the static dist directory.
 - `pnpm --filter @inkform/landing deploy` builds and publishes to the existing inkform-landing Cloudflare Pages project using an authenticated Wrangler session.
 
-The canonical URL is https://inkform-landing.pages.dev/. The store policies live at /privacy/ and /privacidad/. The English page reuses docs/privacy.html. Update the Spanish translation whenever the policy changes. Publish download links only after their public store records are available.
+The canonical URL is https://inkform.evuo.cc/. The store policies live at /privacy/ and /privacidad/. The English page reuses docs/privacy.html. Update the Spanish translation whenever the policy changes. Publish download links only after their public store records are available.
 
-The GitHub workflow builds each landing change. To enable automatic publication, configure CLOUDFLARE_ACCOUNT_ID and a Pages deployment token in CLOUDFLARE_API_TOKEN in repository secrets. No Workers runtime or server adapter is required.
+The Deploy landing workflow tests, builds and publishes changes from main. It uses the repository secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN only during the deploy step. For rotation, create a Cloudflare Pages Edit token for the hosting account, update the token secret, then dispatch the workflow on main. DNS access is not required for deployment. The direct Pages URL remains https://inkform-landing.pages.dev/.
