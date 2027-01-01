@@ -32,6 +32,29 @@ internal class InkOutput(private val context: ReactApplicationContext) :
     ReactContextBaseJavaModule(context) {
     override fun getName() = "InkOutput"
 
+    private val profiles by lazy { context.getSharedPreferences("InkOutput", 0) }
+
+    @ReactMethod
+    fun printers(promise: Promise) {
+        try {
+            promise.resolve(profiles.getString("printers", "[]"))
+        } catch (e: Exception) {
+            promise.reject("INK_PROFILES", e)
+        }
+    }
+
+    @ReactMethod
+    fun savePrinters(value: String, promise: Promise) {
+        Engine.commands.execute {
+            try {
+                check(profiles.edit().putString("printers", value).commit())
+                promise.resolve(null)
+            } catch (e: Exception) {
+                promise.reject("INK_PROFILES", e)
+            }
+        }
+    }
+
     @ReactMethod
     fun lettering(text: String, font: String, promise: Promise) {
         Engine.commands.execute {

@@ -13,9 +13,11 @@ export function Proof({
   scene,
   plan,
   unit,
+  correction,
 }: {
   scene: Scene
   plan?: Plan
+  correction: number
   unit: 'cm' | 'in'
 }) {
   const { t, locale } = useLocale()
@@ -170,9 +172,12 @@ export function Proof({
               : 'Tap two points to measure'
             : t('Distance') +
               ' ≈ ' +
-              (mm / (unit === 'cm' ? 10 : 25.4)).toLocaleString(locale, {
-                maximumFractionDigits: 2,
-              }) +
+              (mm / correction / (unit === 'cm' ? 10 : 25.4)).toLocaleString(
+                locale,
+                {
+                  maximumFractionDigits: 2,
+                }
+              ) +
               ' ' +
               t(unit) +
               ' · ' +

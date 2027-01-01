@@ -15,6 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, s, Title } from '../components/ui'
 import { Text, TextInput, Alert, useLocale } from '../locale'
+import { calibrate, type Printer } from './calibration'
+import { PrinterProfiles } from './printer-profiles'
 import { Proof } from './proof'
 
 type Plan = ReturnType<typeof engineDecoders.layout>
@@ -78,22 +80,41 @@ export function ExportSheet({ scene, close, share }: Props) {
     plan?: Plan
     error?: string
   }>()
+  const [profile, selectProfile] = useState<Printer>()
+  const correction = pdf && profile ? 50 / profile.measured : 1
   const options = useMemo<PrintOptions>(
-    () => ({
+    () =>
+      calibrate(
+        {
+          paper,
+          axis,
+          mirror,
+          millimeters: mm,
+          format: format === 'svg' ? 'svg' : 'pdf',
+          proofs,
+          separate,
+          ...(strokeMm ? { strokeMm } : {}),
+          ...(thermal ? { thermal } : {}),
+          ...(crop ? { crop } : {}),
+        },
+        profile
+      ),
+    [
+      profile,
       paper,
       axis,
       mirror,
-      millimeters: mm,
-      format: format === 'svg' ? 'svg' : 'pdf',
+      mm,
+      format,
       proofs,
       separate,
-      ...(strokeMm ? { strokeMm } : {}),
-      ...(thermal ? { thermal } : {}),
-      ...(crop ? { crop } : {}),
-    }),
-    [paper, axis, mirror, mm, format, proofs, separate, strokeMm, thermal, crop]
+      strokeMm,
+      thermal,
+      crop,
+    ]
   )
   const valid = Number.isFinite(mm) && mm >= 10 && mm <= 1500
+  const tooThick = (options.strokeMm ?? 0) > 1
   const insets = useSafeAreaInsets()
   const [visible, setVisible] = useState(true)
   const afterDismiss = useRef<() => void>(close)
@@ -113,7 +134,7 @@ export function ExportSheet({ scene, close, share }: Props) {
     setVisible(false)
   }
   useEffect(() => {
-    if (!sized || !valid) return undefined
+    if (!sized || !valid || tooThick) return undefined
     let active = true
     void run('layout', { scene, print: options })
       .then((plan) => {
@@ -129,12 +150,12 @@ export function ExportSheet({ scene, close, share }: Props) {
     return () => {
       active = false
     }
-  }, [options, scene, sized, valid])
+  }, [options, scene, sized, valid, tooThick])
   const ready = result?.options === options ? result : undefined
   const plan = sized ? ready?.plan : undefined
   const factor = unit === 'cm' ? 10 : 25.4
   const display = (value: number) =>
-    decimal(Number((value / factor).toFixed(2)))
+    decimal(Number((value / correction / factor).toFixed(2)))
   return (
     <Modal
       visible={visible}
@@ -194,6 +215,7 @@ export function ExportSheet({ scene, close, share }: Props) {
               scene={scene}
               plan={plan}
               unit={unit}
+              correction={correction}
             />
             {sized ? (
               <>
@@ -288,7 +310,7 @@ export function ExportSheet({ scene, close, share }: Props) {
                     <View style={[s.fill, { gap: 4 }]}>
                       <Text style={s.text}>
                         {display(plan.width)} × {display(plan.height)} {unit} ·{' '}
-                        {plan.ppi} {t('ppi')}
+                        {Math.round(plan.ppi * correction)} {t('ppi')}
                       </Text>
                       {pdf && (
                         <Text style={s.small}>
@@ -307,7 +329,9 @@ export function ExportSheet({ scene, close, share }: Props) {
                     <Text style={[s.small, s.fill]}>
                       {!valid
                         ? 'Choose a size from 1 to 150 cm.'
-                        : (ready?.error ?? 'Calculating…')}
+                        : tooThick
+                          ? 'Choose a thinner line. The corrected PDF exceeds 1 mm.'
+                          : (ready?.error ?? 'Calculating…')}
                     </Text>
                   )}
                 </View>
@@ -387,11 +411,14 @@ export function ExportSheet({ scene, close, share }: Props) {
                     </ScrollView>
                   </>
                 )}
-                {plan && plan.ppi < 150 && (
+                {plan && plan.ppi * correction < 150 && (
                   <Text style={[s.small, { color: palette.red }]}>
                     Low resolution at this size. Check fine lines before
                     transfer.
                   </Text>
+                )}
+                {pdf && (
+                  <PrinterProfiles current={profile} select={selectProfile} />
                 )}
                 {pdf && (
                   <Text style={s.small}>

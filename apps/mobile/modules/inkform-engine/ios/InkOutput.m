@@ -51,6 +51,16 @@ RCT_EXPORT_MODULE(InkOutput)
   return queue;
 }
 
+RCT_EXPORT_METHOD(printers:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
+  resolve([[NSUserDefaults standardUserDefaults] objectForKey:@"InkOutput.printers"] ?: @"[]");
+}
+
+RCT_EXPORT_METHOD(savePrinters:(NSString *)value resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject) {
+  [[NSUserDefaults standardUserDefaults] setObject:value forKey:@"InkOutput.printers"];
+  resolve(nil);
+}
+
 RCT_EXPORT_METHOD(lettering:(NSString *)text font:(NSString *)name
                   resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
   @autoreleasepool {

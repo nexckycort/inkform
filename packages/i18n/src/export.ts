@@ -1,4 +1,21 @@
 export const output = {
+  'Printer calibration': 'Calibración de impresora',
+  'Could not save printer profiles.':
+    'No se pudieron guardar los perfiles de impresora.',
+  'Could not load printer profiles.':
+    'No se pudieron cargar los perfiles de impresora.',
+  'No correction': 'Sin corrección',
+  'Edit printer': 'Editar impresora',
+  'Add printer': 'Añadir impresora',
+  'PDF correction': 'Corrección del PDF',
+  'Measure the 50 mm guide at 100% scale. Enter 40–60 mm. Use the same printer and settings for the corrected PDF.':
+    'Mide la guía de 50 mm a escala del 100 %. Introduce entre 40 y 60 mm. Usa la misma impresora y configuración para el PDF corregido.',
+  'Printer name': 'Nombre de la impresora',
+  'Measured length (mm)': 'Longitud medida (mm)',
+  'Choose a unique printer name.': 'Elige un nombre de impresora único.',
+  'Choose a thinner line. The corrected PDF exceeds 1 mm.':
+    'Elige un trazo más fino. El PDF corregido supera 1 mm.',
+  Save: 'Guardar',
   'Tap two points to measure': 'Toca dos puntos para medir',
   'Tap the second point': 'Toca el segundo punto',
   'Tap to start again': 'Toca para volver a medir',

@@ -10,6 +10,15 @@
 
 Choose PDF or SVG and set the physical size. Tap two points on the preview to estimate the printed distance between them. A third tap starts another measurement. The distance follows changes in size, units and mirroring. Trimming margins or restoring the full canvas clears both points. Marks stay out of the export. For a proof sheet, the reading refers to the 100% copy. Touch precision and printer scaling affect the result. Verify critical measurements on paper.
 
+## Calibrate a printer
+
+1. In **Print PDF**, choose **No correction**. Print a sheet at 100% with page fitting disabled. Measure the distance between the centers of the two end ticks on the 50 mm guide.
+2. Tap **Add printer**, enter a unique printer name and the measurement in millimeters, then save. Readings outside 40–60 mm usually indicate a paper or scaling mismatch. Check settings before repeating.
+3. Select the saved profile whenever you open Export. Profiles stay on this device. **No correction** clears the selection and allows adding another printer. Select a profile and tap **Edit printer** to update or delete it. Select the matching device separately in the print dialog.
+4. Print the corrected PDF with the same settings. Verify a known artwork dimension. The guide stays at 50 mm in the PDF so you can repeat the measurement. The preview ruler shows expected physical size. For example, a 48 mm reading produces a 125 mm PDF image for a 120 mm target. The same factor applies to target line width. Check sheet count after correction.
+
+The correction assumes uniform scaling on both axes. It applies to printed and shared PDFs only. It cannot remove feed distortion or ink spread. The corrected PDF must still meet the engine's size and line width limits.
+
 ## Outputs
 
 - **PNG** exports at project resolution. Choose Paper for an opaque background, Transparent for layer transparency or Ink only to remove white, including highlights.
