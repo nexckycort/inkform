@@ -381,3 +381,40 @@ fn trim_uses_ink_dimensions_and_does_not_change_the_canvas() -> Result<()> {
     fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn transparent_export_preserves_alpha_and_masks_before_flattening() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let src = RgbaImage::from_pixel(2, 1, Rgba([16, 80, 240, 128]));
+    let name = store(&root, &src)?;
+    let mask = store(
+        &root,
+        &RgbaImage::from_fn(2, 1, |x, _| Rgba([if x == 0 { 0 } else { 128 }; 4])),
+    )?;
+    let mut data = scene(&name, 2, 1);
+    data["layers"][0]["mask"] = json!(mask);
+    data["layers"][0]["flip"] = json!(true);
+    let export = |data: &Value, ink: bool| -> Result<RgbaImage> {
+        let out = command(
+            &root,
+            &json!({"op":"export","scene":data,"transparent":true,"inkOnly":ink}).to_string(),
+        )?;
+        Ok(image::open(out["path"].as_str().unwrap())?.into_rgba8())
+    };
+    let result = export(&data, false)?;
+    assert_eq!(result.get_pixel(0, 0).0, [16, 80, 240, 64]);
+    assert_eq!(result.get_pixel(1, 0)[3], 0);
+    let normal: Scene = serde_json::from_value(data.clone())?;
+    let white = normal.render(&root, 2, 1, false)?;
+    let mut recomposed = RgbaImage::from_pixel(2, 1, Rgba([255; 4]));
+    image::imageops::overlay(&mut recomposed, &export(&data, true)?, 0, 0);
+    assert!(white
+        .iter()
+        .zip(recomposed.iter())
+        .all(|(a, b)| a.abs_diff(*b) <= 1));
+    data["layers"][0]["mask"] = Value::Null;
+    assert_eq!(export(&data, false)?, src);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

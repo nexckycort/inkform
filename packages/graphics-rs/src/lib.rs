@@ -190,7 +190,11 @@ fn command(root: &Path, request: &str) -> Result<Value> {
         plan.write(&path, &scene.render(root, w, h, false)?)?;
         return Ok(json!({"path":path}));
     }
-    let mut img = scene.render(root, w, h, false)?;
+    let mut img = if op == "export" && req["transparent"] == true {
+        scene.transparent(root, w, h, req["inkOnly"] == true)?
+    } else {
+        scene.render(root, w, h, false)?
+    };
     match op {
         "export" => {
             let path = root.join(format!("Inkform-{}.png", id()));

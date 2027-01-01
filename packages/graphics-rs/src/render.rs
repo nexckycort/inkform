@@ -11,6 +11,7 @@ use std::{
 #[derive(Deserialize, Clone, PartialEq)]
 pub struct Layer {
     pub file: String,
+    mask: Option<String>,
     visible: bool,
     opacity: f32,
     x: f32,
@@ -226,7 +227,7 @@ impl Scene {
         let design = self.layers.remove(index);
         self.layers.truncate(index);
         let size = image::image_dimensions(file(root, &design.file)?)?;
-        let photo = self.compose(root, w, h, false)?;
+        let photo = self.compose(root, w, h, false, false)?;
         crate::fit::estimate(
             &photo,
             size,
@@ -236,6 +237,34 @@ impl Scene {
         )
     }
     pub fn render(&self, root: &Path, w: u32, h: u32, draft: bool) -> Result<RgbaImage> {
+        self.render_surface(root, w, h, draft, false)
+    }
+
+    pub fn transparent(&self, root: &Path, w: u32, h: u32, ink: bool) -> Result<RgbaImage> {
+        let remove_paper = ink || matches!(self.style.as_str(), "transfer" | "stencil");
+        let mut pixels = self.render_surface(root, w, h, false, !remove_paper)?;
+        if remove_paper {
+            for px in pixels.pixels_mut() {
+                let white = px[0].min(px[1]).min(px[2]);
+                let alpha = 255 - white;
+                if alpha != 0 {
+                    for c in &mut px.0[..3] {
+                        *c = (((*c - white) as u16 * 255 + alpha as u16 / 2) / alpha as u16) as u8;
+                    }
+                }
+                px[3] = alpha;
+            }
+        }
+        Ok(pixels)
+    }
+    fn render_surface(
+        &self,
+        root: &Path,
+        w: u32,
+        h: u32,
+        draft: bool,
+        transparent: bool,
+    ) -> Result<RgbaImage> {
         let lighting = Lighting::new(&self.lights);
         if draft
             && w.max(h) <= 460
@@ -250,7 +279,7 @@ impl Scene {
                         && c.angle == self.angle
                         && c.image.dimensions() == (w, h)
                 }) {
-                    let image = self.compose(root, w, h, true)?;
+                    let image = self.compose(root, w, h, true, false)?;
                     let mut relief = Vec::with_capacity((w * h) as usize);
                     let grays = image.pixels().map(luma).collect::<Vec<_>>();
                     self.scan_gray(w, h, &grays, |_, _, _, r| relief.push(r));
@@ -270,7 +299,7 @@ impl Scene {
                 Ok(result)
             });
         }
-        let mut output = self.compose(root, w, h, draft)?;
+        let mut output = self.compose(root, w, h, draft, transparent)?;
         if self.lights.iter().all(|l| l.power == 0.)
             && self.contrast == 0.
             && matches!(self.style.as_str(), "original" | "transfer")
@@ -304,20 +333,35 @@ impl Scene {
         }
         Ok(output)
     }
-    fn compose(&self, root: &Path, w: u32, h: u32, draft: bool) -> Result<RgbaImage> {
-        let mut output = RgbaImage::from_pixel(w, h, Rgba([255; 4]));
+    fn compose(
+        &self,
+        root: &Path,
+        w: u32,
+        h: u32,
+        draft: bool,
+        transparent: bool,
+    ) -> Result<RgbaImage> {
+        let mut output = RgbaImage::from_pixel(
+            w,
+            h,
+            Rgba([255, 255, 255, if transparent { 0 } else { 255 }]),
+        );
         let (wf, hf) = (w as f32, h as f32);
         let [yaw, pitch] = self.angle;
         let flat = yaw == 0. && pitch == 0.;
         let reduced = draft || w < self.width || h < self.height;
         for layer in self.layers.iter().filter(|l| l.visible && l.opacity > 0.) {
-            let path = file(root, &layer.file)?;
-            let preview = path.with_extension("preview.png");
-            let src = read(if reduced && w.max(h) <= 1080 && preview.exists() {
-                preview
-            } else {
-                path
-            })?;
+            let load = |name: &str| -> Result<Rc<RgbaImage>> {
+                let path = file(root, name)?;
+                let preview = path.with_extension("preview.png");
+                read(if reduced && w.max(h) <= 1080 && preview.exists() {
+                    preview
+                } else {
+                    path
+                })
+            };
+            let src = load(&layer.file)?;
+            let mask = layer.mask.as_deref().map(load).transpose()?;
             let (sw, sh) = (src.width() as f32, src.height() as f32);
             let (sn, cs) = layer.rotation.to_radians().sin_cos();
             let fit = layer.scale.max(0.01) * (wf / sw).min(hf / sh);
@@ -333,7 +377,12 @@ impl Scene {
                 && src.dimensions() == (w, h);
             let grade = layer.grade.transform();
             let local = LayerLights::new(&layer.lights, &src);
-            if identity && layer.opacity == 1. && grade.is_none() && local.is_none() {
+            if identity
+                && mask.is_none()
+                && layer.opacity == 1.
+                && grade.is_none()
+                && local.is_none()
+            {
                 imageops::overlay(&mut output, &*src, 0, 0);
                 continue;
             }
@@ -372,6 +421,16 @@ impl Scene {
                     )
                     .unwrap()
                 };
+                if let Some(m) = &mask {
+                    let (mw, mh) = (m.width() as f32, m.height() as f32);
+                    let alpha = imageops::interpolate_bilinear(
+                        &**m,
+                        (sx * mw / sw - 0.5).clamp(0., mw - 1.),
+                        (sy * mh / sh - 0.5).clamp(0., mh - 1.),
+                    )
+                    .unwrap()[0];
+                    p[3] = ((p[3] as u16 * alpha as u16 + 127) / 255) as u8;
+                }
                 if p[3] == 0 {
                     continue;
                 }
@@ -382,11 +441,22 @@ impl Scene {
                     lighting.apply(&src, sx, sy, &mut p);
                 }
                 let a = p[3] as f32 * opacity;
+                if a == 0. {
+                    continue;
+                }
+                let below = dst[3] as f32 / 255.;
+                let coverage = a + (1. - a) * below;
+                let mix = if dst[3] == 255 { a } else { a / coverage };
                 for i in 0..3 {
                     let base = dst[i] as f32;
-                    let ink = if layer.ink { base / 255. } else { 1. };
-                    dst[i] = (base * (1. - a) + p[i] as f32 * ink * a + 0.5) as u8
+                    let ink = if layer.ink {
+                        1. - below + below * base / 255.
+                    } else {
+                        1.
+                    };
+                    dst[i] = (base * (1. - mix) + p[i] as f32 * ink * mix + 0.5) as u8
                 }
+                dst[3] = (coverage * 255. + 0.5) as u8;
             }
         }
         Ok(output)
