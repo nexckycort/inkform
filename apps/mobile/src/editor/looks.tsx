@@ -14,6 +14,7 @@ const filters = {
 }
 const settings = [
   ['detail', 'Detail'],
+  ['preserve', 'Fine lines'],
   ['weight', 'Line weight'],
   ['shade', 'Shadow dots'],
 ] as const
@@ -86,7 +87,7 @@ export function Looks({ base, draft, preview, apply }: Edits) {
                         (scene.stencil.subject ?? 'General') ===
                           preset.subject &&
                         settings.every(
-                          ([key]) => scene.stencil[key] === preset[key]
+                          ([key]) => (scene.stencil[key] ?? 0) === preset[key]
                         )
                       }
                       onPress={() => apply(change(preset), name + ' stencil')}
@@ -113,7 +114,7 @@ export function Looks({ base, draft, preview, apply }: Edits) {
             <Range
               key={key}
               label={label}
-              value={scene.stencil[key]}
+              value={scene.stencil[key] ?? 0}
               update={(value) => preview(change({ [key]: value }))}
               end={(value) => apply(change({ [key]: value }), label)}
             />

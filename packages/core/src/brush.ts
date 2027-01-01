@@ -1,3 +1,4 @@
+import * as Schema from 'effect/Schema'
 import type { Layer, Scene } from './index.ts'
 
 type Touch = { x: number; y: number }
@@ -96,4 +97,67 @@ export function penPressure(
     if (!match || match.time < sample.time) match = sample
   }
   return match?.pressure
+}
+
+export function addDrawing(base: Scene, drawing: Layer) {
+  const correction = base.style === 'transfer' || base.style === 'stencil'
+  const overlay = correction
+    ? { ...drawing, name: 'Stencil correction', correction: true }
+    : drawing
+  return { ...base, layers: [...base.layers, overlay] }
+}
+
+const unit = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
+const preset = Schema.Struct({
+  brush: Schema.Number.check(
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(0.36)
+  ),
+  tip: Schema.Literals(['Pen', 'Pencil', 'Shade']),
+  color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
+  smoothing: unit,
+  pressure: unit,
+  opacity: Schema.Number.check(Schema.isBetween({ minimum: 0.01, maximum: 1 })),
+})
+export type BrushPreset = typeof preset.Type
+const decode = Schema.decodeUnknownSync(preset)
+const prefix = 'Inkform/brush/1/'
+
+export function brushCode({
+  brush,
+  tip,
+  color,
+  smoothing,
+  pressure,
+  opacity,
+}: BrushPreset) {
+  return (
+    prefix +
+    JSON.stringify(decode({ brush, tip, color, smoothing, pressure, opacity }))
+  )
+}
+
+export function readBrush(code: string) {
+  if (code.length > 512 || !code.startsWith(prefix)) return undefined
+  try {
+    return decode(JSON.parse(code.slice(prefix.length)))
+  } catch {
+    return undefined
+  }
+}
+
+export function stabilizedPoint(
+  previous: number[] | undefined,
+  next: number[],
+  strength: number,
+  width: number,
+  height: number
+) {
+  if (!previous || !strength) return next
+  const [x = 0, y = 0] = previous
+  const dx = next[0]! - x,
+    dy = next[1]! - y
+  const distance = Math.hypot(dx * width, dy * height)
+  const gain = 1 - (0.92 * strength) / (1 + distance / 24)
+  return [x + gain * dx, y + gain * dy]
 }

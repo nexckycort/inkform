@@ -85,6 +85,14 @@ fn pressure_paint_interpolates_erases_and_rejects_invalid_inputs() -> Result<()>
     assert_eq!(drawing[(80, 54)].0, [200, 18, 10, 255]);
     assert_eq!(drawing[(50, 50)][3], 0);
     assert_eq!(drawing[(45, 50)][3], 255);
+    req["opacity"] = json!(0.5);
+    let output = command(&root, &base, &req)?;
+    let faded = image::open(root.join(output["file"].as_str().unwrap()))?.into_rgba8();
+    assert_eq!(faded[(80, 54)][3], 128);
+    assert_eq!(faded[(50, 50)][3], 0);
+    req["opacity"] = json!(1.5);
+    assert!(command(&root, &base, &req).is_err());
+    req["opacity"] = json!(1.0);
     for tip in ["Pencil", "Shade"] {
         req["tip"] = json!(tip);
         let output = command(&root, &base, &req)?;
@@ -270,6 +278,57 @@ fn local_cutout_rejects_blank_and_hidden_layers_without_saving() -> Result<()> {
     base.layers[0].visible = false;
     assert!(command(&root, &base, &req).is_err());
     assert_eq!(fs::read_dir(&root)?.count(), 1);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn brush_preferences_are_bounded_and_independent_of_project_history() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    assert_eq!(presets(&root, &json!({}))?, json!([]));
+    let codes = json!(["Inkform/brush/1/{}"]);
+    assert_eq!(presets(&root, &json!({"codes":codes}))?, codes);
+    for invalid in [json!(["other"]), json!(vec!["Inkform/brush/1/{}"; 25])] {
+        assert!(presets(&root, &json!({"codes":invalid})).is_err());
+    }
+    assert_eq!(presets(&root, &json!({}))?, codes);
+    assert!(!root.join("studio.json").exists());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn correction_ink_stays_editable_above_both_stencil_filters() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let art = RgbaImage::from_pixel(100, 100, Rgba([255; 4]));
+    let mut base = scene(&store(&root, &art)?);
+    let req = json!({"action":"paint","color":"#3f277b","tip":"Pen",
+        "strokes":[{"points":[[0.5,0.5]],"restore":false,"size":0.2}]});
+    let correction = command(&root, &base, &req)?;
+    let mut overlay = base.layers[0].clone();
+    overlay.file = correction["file"].as_str().unwrap().into();
+    overlay.correction = true;
+    base.layers.push(overlay);
+    for style in ["transfer", "stencil"] {
+        base.style = style.into();
+        base.layers[1].visible = true;
+        assert_eq!(
+            base.render(&root, 100, 100, false)?[(50, 50)].0,
+            [63, 39, 123, 255]
+        );
+        assert_eq!(
+            base.render(&root, 50, 50, true)?[(25, 25)].0,
+            [63, 39, 123, 255]
+        );
+        base.layers[1].visible = false;
+        assert_eq!(base.render(&root, 100, 100, false)?[(50, 50)].0, [255; 4]);
+    }
+    assert_eq!(
+        image::open(root.join(&base.layers[0].file))?.into_rgba8(),
+        art
+    );
     fs::remove_dir_all(root)?;
     Ok(())
 }

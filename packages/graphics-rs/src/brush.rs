@@ -183,6 +183,13 @@ fn draw(root: &Path, scene: &Scene, strokes: &[Stroke], req: &Value) -> Result<V
         .ok_or("Invalid brush color")?;
     let [_, r, g, b] = u32::from_str_radix(color, 16)?.to_be_bytes();
     let tip: Tip = serde_json::from_value(req["tip"].clone())?;
+    let opacity = match req.get("opacity") {
+        None => 1.,
+        Some(value) => value
+            .as_f64()
+            .filter(|v| (0.01..=1.).contains(v))
+            .ok_or("Invalid brush settings")? as f32,
+    };
     let alpha = rasterize(scene, strokes, tip, false)?;
     if !alpha.iter().any(|&p| p > 0) {
         return Err("Draw a line first.".into());
@@ -199,7 +206,7 @@ fn draw(root: &Path, scene: &Scene, strokes: &[Stroke], req: &Value) -> Result<V
                 0,
             )
         };
-        Rgba([r, g, b, a])
+        Rgba([r, g, b, (a as f32 * opacity).round() as u8])
     });
     Ok(json!({"file":store(root,&image)?}))
 }
@@ -307,4 +314,28 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
         return Err("The mask is unchanged. Paint over the selected layer.".into());
     }
     Ok(json!({"file":save_mask(root,&mask)?}))
+}
+
+pub(crate) fn presets(root: &Path, req: &Value) -> Result<Value> {
+    use std::fs;
+    let path = root.join("brushes.json");
+    let stored = match req.get("codes") {
+        Some(codes) => codes.clone(),
+        None if path.exists() => serde_json::from_slice(&fs::read(&path)?)?,
+        None => return Ok(json!([])),
+    };
+    let codes: Vec<String> = serde_json::from_value(stored)?;
+    if codes.len() > 24
+        || codes
+            .iter()
+            .any(|s| s.len() > 512 || !s.starts_with("Inkform/brush/1/"))
+    {
+        return Err("Invalid brush settings".into());
+    }
+    if req.get("codes").is_some() {
+        let tmp = root.join("brushes.tmp");
+        fs::write(&tmp, serde_json::to_vec(&codes)?)?;
+        fs::rename(tmp, path)?;
+    }
+    Ok(json!(codes))
 }

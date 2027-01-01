@@ -6,6 +6,7 @@ import {
   penPressure,
   type PenSample,
   pressureWidth,
+  stabilizedPoint,
   wrapProfiles,
   Scene,
   Stroke,
@@ -18,6 +19,7 @@ import Plus from 'lucide-react-native/icons/plus'
 import SplitSquareHorizontal from 'lucide-react-native/icons/split-square-horizontal'
 import React, { useRef, useState, useEffect } from 'react'
 import {
+  Animated,
   GestureResponderEvent,
   type PointerEvent,
   DeviceEventEmitter,
@@ -70,6 +72,10 @@ export default function Stage({
   mode,
   color,
   tip,
+  opacity,
+  smoothing,
+  pressure: response,
+  penOnly,
   setStrokes,
   move,
   finish,
@@ -80,12 +86,20 @@ export default function Stage({
   const { zoom, x, y } = view
   const pressure = useRef<PenSample[]>([])
   const pencil = useRef<number | undefined>(undefined)
+  const [hover] = useState(() => new Animated.ValueXY({ x: -10000, y: -10000 }))
+  function hidePen() {
+    hover.setValue({ x: -10000, y: -10000 })
+    pencil.current = undefined
+  }
   function pencilSample({ nativeEvent }: PointerEvent) {
-    if (tool !== 'brush' || Platform.OS !== 'ios') return
-    pencil.current =
-      nativeEvent.pointerType === 'pen' && nativeEvent.buttons
-        ? nativeEvent.pressure
-        : undefined
+    if (tool !== 'brush' || nativeEvent.pointerType !== 'pen') return
+    if (nativeEvent.buttons) {
+      if (pencil.current === undefined) hidePen()
+      pencil.current = nativeEvent.pressure
+    } else {
+      pencil.current = undefined
+      hover.setValue({ x: nativeEvent.offsetX, y: nativeEvent.offsetY })
+    }
   }
   useEffect(() => {
     if (Platform.OS !== 'android' || tool !== 'brush') return undefined
@@ -126,10 +140,11 @@ export default function Stage({
     0,
     Math.min((area.width - 44) / data.width, (area.height - 42) / data.height)
   )
+  const cursor = Math.max(4, brush * data.width * scale * zoom)
   const w = data.width * scale,
     h = data.height * scale
   function changeZoom(z: number, tx = x, ty = y) {
-    const k = clamp(z, 1, 5)
+    const k = clamp(z, 1, 10)
     const bx = Math.max(0, (w * k - area.width) / 2 + 28),
       by = Math.max(0, (h * k - area.height) / 2 + 28)
     setView({
@@ -202,7 +217,7 @@ export default function Stage({
           )
         )
       } else {
-        const k = clamp(g.zoom * ratio, 1, 5) / g.zoom
+        const k = clamp(g.zoom * ratio, 1, 10) / g.zoom
         changeZoom(g.zoom * k, g.x + mx - g.startX * k, g.y + my - g.startY * k)
       }
       return
@@ -214,21 +229,33 @@ export default function Stage({
       const px = (locationX - area.width / 2 - x) / zoom / w + 0.5
       const py = (locationY - area.height / 2 - y) / zoom / h + 0.5
       if (!stroke.current && (px < 0 || px > 1 || py < 0 || py > 1)) return
-      const next = [clamp(px, 0, 1), clamp(py, 0, 1)]
+      const raw = [clamp(px, 0, 1), clamp(py, 0, 1)]
       const prev = stroke.current
       const force =
         Platform.OS === 'android'
-          ? penPressure(
+          ? (penPressure(
               pressure.current,
               event.nativeEvent.identifier,
               event.nativeEvent.timestamp
-            )
-          : (pencil.current ?? event.nativeEvent.force)
+            ) ?? pencil.current)
+          : (pencil.current ?? (penOnly ? undefined : event.nativeEvent.force))
+      if (penOnly && force === undefined && !prev) {
+        if (zoom > 1) changeZoom(zoom, g.x + dx, g.y + dy)
+        return
+      }
       const last = prev?.points[prev.points.length - 1]
+      const next = stabilizedPoint(
+        last,
+        raw,
+        touches.length ? smoothing : 0,
+        w * zoom,
+        h * zoom
+      )
       if (last && last[0] === next[0] && last[1] === next[1]) return
-      const pointWidth = event.nativeEvent.touches.length
-        ? pressureWidth(force)
-        : (prev?.pressures?.[prev.points.length - 1] ?? pressureWidth(force))
+      const pointWidth =
+        touches.length && force !== undefined
+          ? 1 - response * (1 - pressureWidth(force))
+          : (prev?.pressures?.[prev.points.length - 1] ?? 1)
       const pressures =
         pointWidth !== 1 || prev?.pressures
           ? [
@@ -298,6 +325,7 @@ export default function Stage({
               mode={mode}
               color={color}
               tip={tip}
+              opacity={opacity}
               w={w}
               h={h}
             />
@@ -308,12 +336,9 @@ export default function Stage({
         style={StyleSheet.absoluteFill}
         onPointerDown={pencilSample}
         onPointerMove={pencilSample}
-        onPointerUp={() => {
-          pencil.current = undefined
-        }}
-        onPointerCancel={() => {
-          pencil.current = undefined
-        }}
+        onPointerUp={hidePen}
+        onPointerCancel={hidePen}
+        onPointerLeave={hidePen}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => touch(e, true)}
         onResponderStart={(e) => {
@@ -327,6 +352,33 @@ export default function Stage({
           stroke.current = null
         }}
       />
+      {tool === 'brush' && !compare && (
+        <Animated.View
+          pointerEvents='none'
+          style={{
+            position: 'absolute',
+            left: -cursor / 2,
+            top: -cursor / 2,
+            width: cursor,
+            height: cursor,
+            borderRadius: cursor / 2,
+            borderWidth: 1,
+            borderColor: palette.black,
+            transform: hover.getTranslateTransform(),
+          }}
+        >
+          <View
+            style={[
+              s.fill,
+              {
+                borderWidth: 1,
+                borderColor: palette.white,
+                borderRadius: cursor / 2,
+              },
+            ]}
+          />
+        </Animated.View>
+      )}
       <View
         style={{
           position: 'absolute',

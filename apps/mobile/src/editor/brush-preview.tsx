@@ -38,11 +38,22 @@ function path(stroke: Stroke, width: number, height: number) {
   return { d, diameter: 0 }
 }
 
-type Props = Pick<BrushState, 'mode' | 'strokes' | 'color' | 'tip'> & {
+type Props = Pick<
+  BrushState,
+  'mode' | 'strokes' | 'color' | 'tip' | 'opacity'
+> & {
   w: number
   h: number
 }
-export function BrushPreview({ strokes, w, h, mode, color, tip }: Props) {
+export function BrushPreview({
+  strokes,
+  w,
+  h,
+  mode,
+  color,
+  tip,
+  opacity,
+}: Props) {
   const draw = mode === 'Draw'
   const paths = strokes.map((stroke) => ({
     ...path(stroke, w, h),
@@ -98,7 +109,9 @@ export function BrushPreview({ strokes, w, h, mode, color, tip }: Props) {
             draw ? color : id === 'reveal' ? palette.mint : palette.selection
           }
           opacity={
-            draw ? (tip === 'Pen' ? 1 : tip === 'Pencil' ? 0.75 : 0.36) : 0.64
+            draw
+              ? opacity * (tip === 'Pen' ? 1 : tip === 'Pencil' ? 0.75 : 0.36)
+              : 0.64
           }
         />
       ))}

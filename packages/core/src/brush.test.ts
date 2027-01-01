@@ -1,12 +1,16 @@
 import { expect, test } from 'bun:test'
 import {
+  addDrawing,
+  brushCode,
+  readBrush,
+  stabilizedPoint,
   pinchTransform,
   pressureWidth,
   removeMask,
   pinchSample,
   penPressure,
 } from './brush.ts'
-import { layer, scene, initial, commit } from './index.ts'
+import { layer, scene, initial, commit, decodeStudio } from './index.ts'
 
 const origin = { x: 0, y: 0 }
 
@@ -96,25 +100,67 @@ test('Android pressure follows the current pointer and matching motion time, eve
   expect(penPressure(samples, 2, 10)).toBeUndefined()
 })
 
-test('a frozen transfer and correction overlay share one undo step', () => {
+test('stencil correction keeps layers, filters and perspective in one undo step', () => {
   const studio = initial({ file: '1.png', width: 800, height: 600 })
   const original = studio.entries[0]!.scene
   original.style = 'transfer'
   original.layers[0]!.mask = '4.png'
   original.layers[0]!.rotation = 38
   original.angle = [0.1, -0.12]
-  const snapshot = scene({ file: '2.png', width: 800, height: 600 })
   const edited = commit(
     studio,
-    { ...snapshot, layers: [...snapshot.layers, layer('3.png', 'Drawing')] },
+    addDrawing(original, layer('3.png', 'Drawing')),
     'Retouch stencil'
   )
   expect(edited.index).toBe(1)
+  expect(decodeStudio(JSON.parse(JSON.stringify(edited)))).toEqual(edited)
   expect(edited.entries[0]!.scene).toBe(original)
-  expect(edited.entries[1]!.scene.style).toBe('original')
-  expect(edited.entries[1]!.scene.angle).toEqual([0, 0])
-  expect(edited.entries[1]!.scene.layers.map((l) => l.file)).toEqual([
-    '2.png',
-    '3.png',
+  expect(edited.entries[1]!.scene).toEqual({
+    ...original,
+    layers: [
+      ...original.layers,
+      { ...layer('3.png', 'Stencil correction'), correction: true },
+    ],
+  })
+  expect(original.layers).toHaveLength(1)
+  expect(
+    addDrawing({ ...original, style: 'original' }, layer('3.png', 'Drawing'))
+      .layers[1]
+  ).toEqual(layer('3.png', 'Drawing'))
+})
+
+test('brush codes include only settings and reject malformed or future presets', () => {
+  const preset = {
+    tip: 'Pencil' as const,
+    brush: 0.028,
+    smoothing: 0.5,
+    pressure: 1,
+    color: '#000000',
+    opacity: 0.5,
+  }
+  const transient = { ...preset, strokes: [1], restore: true }
+  const code = brushCode(transient)
+  expect(readBrush(code)).toEqual(preset)
+  for (const invalid of [
+    code.replace('/1/', '/2/'),
+    code + 'x',
+    code.replace('0.028', '0'),
+    code.replace('Pencil', 'Marker'),
+    code.replace('#000000', '#abc'),
+    code.replace('0.5', '1.2'),
+    code + ' '.repeat(512),
   ])
+    expect(readBrush(invalid)).toBeUndefined()
+})
+
+test('stabilization damps small movements and follows long strokes without overshoot', () => {
+  const start = [0, 0]
+  const next = [0.01, 0]
+  expect(stabilizedPoint(undefined, next, 1, 100, 100)).toBe(next)
+  expect(stabilizedPoint(start, next, 0, 100, 100)).toBe(next)
+  expect(stabilizedPoint(start, next, 1, 100, 100)[0]).toBeLessThan(0.002)
+  const [x, y] = stabilizedPoint(start, [1, 1], 1, 500, 500)
+  expect(x).toBeGreaterThan(0.95)
+  expect(x).toBeLessThan(1)
+  expect(x).toEqual(y)
 })

@@ -33,6 +33,8 @@ pub enum Pass {
 #[derive(Default, Deserialize)]
 pub struct Stencil {
     detail: f32,
+    #[serde(default)]
+    preserve: f32,
     weight: f32,
     shade: f32,
     #[serde(default)]
@@ -58,7 +60,7 @@ impl Stencil {
         } else {
             self.pattern
         };
-        if ![self.detail, self.weight, self.shade, spacing]
+        if ![self.detail, self.weight, self.shade, spacing, self.preserve]
             .iter()
             .all(|v| (0.0..=1.).contains(v))
         {
@@ -87,6 +89,18 @@ impl Stencil {
             Subject::General => (1., 1., 1.),
         };
         let mut row = vec![0; w];
+        let threshold = (5. + (1. - detail).powi(2) * 70.) * sensitivity;
+        let mut lines = vec![0; gray.len()];
+        if self.preserve > 0. && matches!(pass, Pass::Complete | Pass::Outline) {
+            let floor = (1. - self.preserve) * threshold + 5.;
+            for y in 1..h.saturating_sub(1) {
+                for x in 1..w.saturating_sub(1) {
+                    let i = y * w + x;
+                    let contrast = supported_line(&gray, i, w) as f32;
+                    lines[i] = ((contrast - floor) * 28. + 128.) as u8;
+                }
+            }
+        }
         for _ in 0..(edge * smooth / 1100.).round() as usize {
             for pixels in gray.chunks_exact_mut(w) {
                 for (x, out) in row.iter_mut().enumerate() {
@@ -110,8 +124,6 @@ impl Stencil {
             }
         }
         let r = (edge * radius / 560.).round().max(1.) as usize;
-        let threshold = (5. + (1. - detail).powi(2) * 70.) * sensitivity;
-        let mut lines = Vec::with_capacity(gray.len());
         for y in 0..h {
             let top = y.saturating_sub(r) * w;
             let bottom = (y + r).min(h - 1) * w;
@@ -120,8 +132,9 @@ impl Stencil {
                 let left = x.saturating_sub(r);
                 let right = (x + r).min(w - 1);
                 let center = gray[row + x] as i32;
+                let ink = &mut lines[row + x];
                 if self.subject == Subject::Drawing {
-                    lines.push(((55. + detail * 185. - center as f32) * 12. + 128.) as u8);
+                    *ink = (*ink).max(((55. + detail * 185. - center as f32) * 12. + 128.) as u8);
                     continue;
                 }
                 let pair = |a: usize, b: usize| gray[a] as i32 + gray[b] as i32 - 2 * center;
@@ -129,7 +142,7 @@ impl Stencil {
                 let v_edge = pair(top + x, bottom + x);
                 let diagonals = pair(top + left, bottom + right) + pair(top + right, bottom + left);
                 let ridge = (h_edge.max(v_edge) * 2 + h_edge + v_edge + diagonals) as f32 / 6.;
-                lines.push(((ridge - threshold) * 28. + 128.) as u8);
+                *ink = (*ink).max(((ridge - threshold) * 28. + 128.) as u8);
             }
         }
         let spread = stroke.map_or((edge / 850.).max(1.) * self.weight, |diameter| {
@@ -205,4 +218,52 @@ fn expand(line: &[u8], center: usize, radius: usize, spread: f32) -> u8 {
 
 fn blur(a: u8, b: u8, c: u8) -> u8 {
     ((a as u16 + 2 * b as u16 + c as u16 + 2) / 4) as u8
+}
+
+// Require a dark run across three samples and lighter paper on both sides.
+// A single dark speck or one side of a broad edge cannot qualify.
+fn supported_line(gray: &[u8], i: usize, w: usize) -> u8 {
+    let axis = |along: usize, across: usize| {
+        let dark = gray[i].max(gray[i - along]).max(gray[i + along]);
+        gray[i - across].min(gray[i + across]).saturating_sub(dark)
+    };
+    axis(1, w)
+        .max(axis(w, 1))
+        .max(axis(w - 1, w + 1))
+        .max(axis(w + 1, w - 1))
+}
+
+#[test]
+fn faint_runs_survive_without_promoting_isolated_noise_or_shadow_passes() -> Result<()> {
+    use image::Rgba;
+    let source = RgbaImage::from_fn(32, 32, |x, y| {
+        let v = if x == y || (x, y) == (4, 20) || x == 25 {
+            237
+        } else {
+            255
+        };
+        Rgba([v, v, v, 255])
+    });
+    let render = |preserve, pass| -> Result<RgbaImage> {
+        let mut image = source.clone();
+        Stencil {
+            preserve,
+            detail: 0.1,
+            ..Default::default()
+        }
+        .draw(&mut image, pass, None)?;
+        Ok(image)
+    };
+    let legacy = render(0., Pass::Complete)?;
+    let restored = render(1., Pass::Complete)?;
+    for xy in [(12, 12), (25, 8)] {
+        assert_eq!(legacy[xy][0], 255);
+        assert_eq!(restored[xy][0], 0);
+        assert_eq!(render(1., Pass::Outline)?[xy][0], 0);
+        assert_eq!(render(1., Pass::Shadows)?[xy][0], 255);
+        assert_eq!(render(1., Pass::Major)?[xy][0], 255);
+    }
+    assert_eq!(restored[(4, 20)][0], 255);
+    assert!(render(1.1, Pass::Complete).is_err());
+    Ok(())
 }

@@ -3,7 +3,8 @@ import {
   editLayer,
   layer,
   removeMask,
-  scene,
+  addDrawing,
+  type BrushPreset,
   type Scene,
   type Stroke,
 } from '@inkform/core'
@@ -17,20 +18,23 @@ import { useRef } from 'react'
 import { ScrollView, View } from 'react-native'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, Range, Title, mint, s } from '../components/ui'
-import { Alert, Pressable, Text, useLocale } from '../locale'
+import { Pressable, Text, useLocale } from '../locale'
+import { BrushSettings } from './brush-settings'
 
-export type BrushState = {
+export type BrushState = BrushPreset & {
   strokes: Stroke[]
-  brush: number
+  penOnly: boolean
   restore: boolean
   mode: 'Mask' | 'Draw' | 'Select'
-  tip: 'Pen' | 'Pencil' | 'Shade'
-  color: string
   tolerance: number
 }
 
 export const cleanBrush: BrushState = {
   brush: 0.09,
+  smoothing: 0.35,
+  pressure: 1,
+  opacity: 1,
+  penOnly: false,
   restore: false,
   strokes: [],
   mode: 'Mask',
@@ -85,52 +89,37 @@ export function BrushTools({
   const draw = mode === 'Draw'
   const ready = strokes.length > 0
   const correcting = base.style === 'transfer' || base.style === 'stencil'
-  const canDraw = correcting || base.layers.length < 12
+  const canDraw = base.layers.length < 12
   const saving = useRef(false)
   function save(action: keyof typeof titles) {
     const retouch = correcting && action === 'paint'
     const title = retouch ? 'Retouch stencil' : titles[action]
-    function runBrush() {
-      if (saving.current) return
-      saving.current = true
-      void task(
-        action === 'subject' ? 'Finding the subject on this device…' : title,
-        async () => {
-          const target = retouch
-            ? scene(await run('snapshot', { scene: base }))
-            : base
-          const { file } = await run('brush', {
-            action,
-            index,
-            strokes,
-            color,
-            tip,
-            tolerance,
-            scene: target,
-          })
-          if (action === 'paint') {
-            apply(
-              { ...target, layers: [...target.layers, layer(file, 'Drawing')] },
-              title
-            )
-            select(target.layers.length)
-          } else {
-            apply(editLayer(base, index, { mask: file }), title)
-          }
+
+    if (saving.current) return
+    saving.current = true
+    void task(
+      action === 'subject' ? 'Finding the subject on this device…' : title,
+      async () => {
+        const { file } = await run('brush', {
+          action,
+          index,
+          strokes,
+          color,
+          tip,
+          tolerance,
+          scene: base,
+          opacity: value.opacity,
+        })
+        if (action === 'paint') {
+          apply(addDrawing(base, layer(file, 'Drawing')), title)
+          select(base.layers.length)
+        } else {
+          apply(editLayer(base, index, { mask: file }), title)
         }
-      ).finally(() => {
-        saving.current = false
-      })
-    }
-    if (!retouch) return runBrush()
-    Alert.alert(
-      title,
-      'This freezes the visible stencil into one image and adds your corrections on a new layer. Undo to recover the original layers and stencil settings.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Continue', onPress: runBrush },
-      ]
-    )
+      }
+    ).finally(() => {
+      saving.current = false
+    })
   }
   return (
     <View style={[s.panel, { gap: 6 }]}>
@@ -140,6 +129,7 @@ export function BrushTools({
         }
       >
         <View style={[s.row, { gap: 4 }]}>
+          <BrushSettings value={value} change={change} />
           <Button
             variant='icon'
             icon={Paintbrush}
@@ -181,8 +171,8 @@ export function BrushTools({
         max={0.36}
         factor={base.width}
         unit=' px'
-        update={(v) => change({ brush: v })}
-        end={(v) => change({ brush: v })}
+        update={(v) => change({ brush: Math.min(0.36, v) })}
+        end={(v) => change({ brush: Math.min(0.36, v) })}
       />
       <View style={[s.row, { gap: 6 }]}>
         <Text style={[s.small, { maxWidth: 100 }]}>Hold to save</Text>
@@ -283,7 +273,8 @@ export function BrushTools({
           </ScrollView>
           {correcting && (
             <Text style={s.small}>
-              Use black to add lines or white to cover them.
+              Retouch on a separate layer. Black adds lines and white covers
+              them.
             </Text>
           )}
           {!canDraw && (

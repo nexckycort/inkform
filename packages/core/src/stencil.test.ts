@@ -30,6 +30,7 @@ test('reject unsupported stencil filters and spacing, keep legacy stencil files'
     { subject: 'Jet' },
     { pattern: 'Fake' },
     { spacing: 1.5 },
+    { preserve: -0.1 },
   ]) {
     scene.stencil = { ...stencilPresets.Fine, ...extra }
     expect(() => decodeStudio(legacy)).toThrow()
