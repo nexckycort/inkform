@@ -1,0 +1,22 @@
+{
+  "name": "inkform",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "fmt:fix": "pnpm -r run fmt:fix",
+    "lint:fix": "pnpm -r run lint:fix",
+    "tc": "pnpm -r --workspace-concurrency=1 run typecheck",
+    "test": "pnpm -r run test",
+    "test:coverage": "pnpm -r run test:coverage",
+    "android": "pnpm --filter @inkform/mobile run android",
+    "ios": "pnpm --filter @inkform/mobile run ios",
+    "start": "pnpm --filter @inkform/mobile run start",
+    "test:rust": "cargo test --release --manifest-path packages/graphics-rs/Cargo.toml"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

@@ -1,0 +1,17 @@
+minimumReleaseAge: 4320
+sharedWorkspaceLockfile: false
+packages:
+  - 'apps/*'
+  - 'apps/mobile/e2e'
+  - 'packages/*'
+catalog:
+  '@types/bun': latest
+  typescript: ^6.0.3
+  effect: 4.2.1
+minimumReleaseAgeExclude:
+  - '@inkform/*'
+  - '@react-native/*'
+  - effect@4.2.1
+allowBuilds:
+  unrs-resolver: false
+  esbuild: true
