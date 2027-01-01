@@ -1,10 +1,17 @@
+import { brushLabels } from './brush.ts'
 import { editor } from './editor.ts'
 import { errors } from './errors.ts'
 import { output } from './export.ts'
+import { lettering } from './lettering.ts'
 import { library } from './library.ts'
+import { sync } from './sync.ts'
+import { timelapse } from './timelapse.ts'
 import { tools } from './tools.ts'
-
 export const spanish = {
+  ...brushLabels,
+  ...lettering,
+  ...timelapse,
+  ...sync,
   ...editor,
   ...tools,
   ...output,
@@ -34,6 +41,9 @@ function numbered(key: string) {
 }
 
 const generatedNames = new Set([
+  'Subject',
+  'Background',
+  'Stencil correction',
   'Original',
   'Photo',
   'Design',

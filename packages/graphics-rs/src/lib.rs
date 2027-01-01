@@ -1,11 +1,15 @@
+mod blend;
 mod bridge;
 mod color;
 mod fit;
+mod lettering;
 mod library;
 mod portable;
 mod print;
+mod psd;
 mod render;
 mod stencil;
+mod timelapse;
 mod wrap;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use render::Scene;
@@ -103,11 +107,27 @@ fn split(img: &RgbaImage) -> Vec<(String, RgbaImage)> {
 }
 
 fn command(root: &Path, request: &str) -> Result<Value> {
-    let req: Value = serde_json::from_str(request)?;
+    let mut req: Value = serde_json::from_str(request)?;
+    if matches!(
+        req["op"].as_str(),
+        Some("export" | "bounds" | "snapshot" | "split" | "cut" | "erase" | "upscale" | "texture")
+    ) {
+        if let Some(layers) = req["scene"]["layers"].as_array_mut() {
+            let original_count = layers.len();
+            layers.retain(|l| l["reference"] != true);
+            if layers.len() != original_count && !layers.iter().any(|l| l["visible"] == true) {
+                return Err("Show a non-reference layer first.".into());
+            }
+        }
+    }
     let op = req["op"].as_str().ok_or("Missing operation")?;
     let journal = root.join("studio.json");
     match op {
         "pack" | "unpack" | "inspect" | "discard" => return portable::command(root, &req),
+        "lettering" => return lettering::command(root, &req),
+        "importPsd" | "exportPsd" => return psd::command(root, &req),
+        "timelapse" => return timelapse::export(root, &req),
+        "brushPresets" => return render::brush::presets(root, &req),
         "library" => return library::command(root, &req),
         "open" => {
             fs::create_dir_all(root)?;
@@ -152,6 +172,13 @@ fn command(root: &Path, request: &str) -> Result<Value> {
         let sharp = unsharpen(&scene.render(root, w, h, false)?, 0.8, 6);
         let image = resize(&sharp, width, height, FilterType::Lanczos3);
         return Ok(json!({"file":store(root,&image)?,"width":width,"height":height}));
+    }
+    if op == "isolate" {
+        return render::brush::command(
+            root,
+            &scene,
+            &json!({"index":req["index"],"action":"isolate","strokes":[]}),
+        );
     }
     if op == "brush" {
         return render::brush::command(root, &scene, &req);

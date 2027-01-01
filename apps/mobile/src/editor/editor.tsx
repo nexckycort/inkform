@@ -6,12 +6,12 @@ import {
   editLayer,
   type PrintOptions,
   aimLight,
-  clamp,
+  moveGroup,
+  separate,
   commit,
   flatten,
   initial,
   layer,
-  replace,
   sample,
   Scene,
   Studio,
@@ -38,6 +38,7 @@ import {
 import { pick, run } from '../../modules/inkform-engine/src'
 import { Button, Logo, mint, s } from '../components/ui'
 import { Text, Pressable, Alert, useLocale } from '../locale'
+import { BodyPreview } from './body-preview'
 import { cleanBrush } from './brush-tools'
 import { ColorPanel } from './color-panel'
 import { createDraft } from './draft'
@@ -46,6 +47,7 @@ import { Lettering } from './lettering'
 import { Library } from './library'
 import { LivePreview } from './live'
 import { Looks } from './looks'
+import { importPsd, exportPsd } from './psd'
 import Stage from './stage'
 import {
   StudioMenu,
@@ -54,7 +56,8 @@ import {
   saveFile,
   keepCanvas,
 } from './studio-menu'
-import { SyncSheet } from './sync-sheet'
+import { SyncSheet, useAutoSync } from './sync-sheet'
+import { Timelapse } from './timelapse'
 import { Angle, BrushTools, Layers, Lighting, Tool, Toolbar } from './tools'
 import { WrapPanel } from './wrap-panel'
 
@@ -69,10 +72,11 @@ export default function Editor({
 }) {
   const { t } = useLocale()
   const [sheet, show] = useState<
-    'menu' | 'library' | 'lettering' | 'live' | 'sync' | 'editText'
+    'body' | 'menu' | 'library' | 'lettering' | 'live' | 'sync' | 'editText'
   >()
   const close = () => show(undefined)
   const [project, setProject] = useState(studio)
+  const autoSync = useAutoSync(project)
   const [tool, choose] = useState<Tool>('light')
   const [busy, setBusy] = useState('')
   const [exporting, showExport] = useState(false)
@@ -142,6 +146,7 @@ export default function Editor({
     }
   }
   function load(next: Studio) {
+    autoSync.stop()
     preview()
     setProject(next)
     paint(cleanBrush)
@@ -168,7 +173,12 @@ export default function Editor({
     choose('layers')
   }
   function perform(action: StudioAction) {
-    if (action === 'library' || action === 'lettering' || action === 'sync')
+    if (
+      action === 'body' ||
+      action === 'library' ||
+      action === 'lettering' ||
+      action === 'sync'
+    )
       return show(action)
     close()
     if (action === 'upscale') {
@@ -185,6 +195,7 @@ export default function Editor({
       return
     }
     void task('Preparing project', async () => {
+      if (action === 'exportPsd') return exportPsd(base)
       if (action === 'save') return saveFile(project)
       if (action === 'add') {
         const photo = await pick()
@@ -192,11 +203,13 @@ export default function Editor({
         return
       }
       const next =
-        action === 'gallery'
-          ? await pick().then((image) => image && initial(image))
-          : action === 'open'
-            ? await openFile()
-            : sample()
+        action === 'importPsd'
+          ? await importPsd()
+          : action === 'gallery'
+            ? await pick().then((image) => image && initial(image))
+            : action === 'open'
+              ? await openFile()
+              : sample()
       if (!next) return
       await keepCanvas(project, t('Recovered canvas'))
       load(next)
@@ -321,6 +334,16 @@ export default function Editor({
         tryPhoto={tryPhoto}
         editText={() => show('editText')}
         add={() => perform('add')}
+        isolate={() =>
+          void task('Separate subject and background', async () => {
+            const masks = await run('isolate', { scene: base, index })
+            apply(
+              separate(base, index, masks),
+              'Separate subject and background'
+            )
+            select(index + 1)
+          })
+        }
         split={() => process('split')}
       />
     ),
@@ -404,13 +427,7 @@ export default function Editor({
           move={(x, y) =>
             preview(
               tool === 'layers' || tool === 'wrap'
-                ? {
-                    ...base,
-                    layers: replace(base.layers, index, {
-                      x: clamp(active.x + x, -1, 1),
-                      y: clamp(active.y + y, -1, 1),
-                    }),
-                  }
+                ? moveGroup(base, index, x, y)
                 : aimLight(base, target, lamp, light.x + x * 2, light.y + y * 2)
             )
           }
@@ -464,6 +481,13 @@ export default function Editor({
                 onPress={() => showHistory(false)}
               />
             </View>
+            {history && (
+              <Timelapse
+                project={project}
+                close={() => showHistory(false)}
+                task={task}
+              />
+            )}
             <ScrollView>
               {project.entries
                 .map((entry, i) => (
@@ -494,8 +518,14 @@ export default function Editor({
       {sheet === 'menu' && (
         <StudioMenu scene={base} close={close} perform={perform} />
       )}
+      {sheet === 'body' && <BodyPreview scene={base} close={close} />}
       {sheet === 'sync' && (
-        <SyncSheet project={project} load={load} close={close} />
+        <SyncSheet
+          autoSync={autoSync}
+          project={project}
+          load={load}
+          close={close}
+        />
       )}
       {sheet === 'library' && (
         <Library project={project} root={root} load={load} close={close} />

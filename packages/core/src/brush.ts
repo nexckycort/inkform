@@ -14,6 +14,13 @@ export function pinchTransform(
   magnification: number,
   radians: number
 ) {
+  if (layer.locked)
+    return {
+      x: layer.x,
+      y: layer.y,
+      scale: layer.scale,
+      rotation: layer.rotation,
+    }
   const scale = Math.min(4, Math.max(0.1, layer.scale * magnification))
   const ratio = scale / layer.scale
   const dx = layer.x * width - start.x

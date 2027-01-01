@@ -18,11 +18,15 @@ export {
   type Channel,
   type Light,
 } from './adjustments.ts'
-export type LetteringSpec = {
-  text: string
-  font: 'Script' | 'Hand' | 'Serif' | 'Mono' | 'Heavy' | 'Narrow'
-}
+import type { LetteringSpec } from './lettering.ts'
+import { modes } from './modes.ts'
+export { modes, type LetteringSpec }
 export type Layer = {
+  reference?: boolean
+  correction?: boolean
+  locked?: boolean
+  group?: number
+  blend?: (typeof modes)[number]
   lettering?: LetteringSpec
   mask?: string
   name: string
@@ -187,3 +191,4 @@ export function tryOn(photo: ImageFile, design: ImageFile): Scene {
 export type { PrintOptions } from './stencil.ts'
 export * from './brush.ts'
 export * from './library.ts'
+export * from './layer-actions.ts'

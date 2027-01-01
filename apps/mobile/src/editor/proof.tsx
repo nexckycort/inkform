@@ -37,7 +37,10 @@ export function Proof({
   const frame = useMemo(() => {
     const f = Math.min(1, 540 / Math.max(scene.width, scene.height))
     return JSON.stringify({
-      scene,
+      scene: {
+        ...scene,
+        layers: scene.layers.filter((layer) => !layer.reference),
+      },
       w: Math.max(1, Math.round(scene.width * f)),
       h: Math.max(1, Math.round(scene.height * f)),
       draft: false,

@@ -28,6 +28,13 @@ pub fn export(root: &Path, req: &Value, w: u32, h: u32) -> Result<Value> {
     } else {
         None
     };
+    let corrections: Scene = serde_json::from_value(req["scene"].clone())?;
+    if transfer {
+        source["layers"]
+            .as_array_mut()
+            .ok_or("Invalid layers")?
+            .retain(|l| l["correction"] != true);
+    }
     let scene: Scene = serde_json::from_value(source)?;
     let mut artwork = scene.render(root, w, h, false)?;
     let draw = |image: &mut RgbaImage, pass| -> Result<()> {
@@ -36,6 +43,16 @@ pub fn export(root: &Path, req: &Value, w: u32, h: u32) -> Result<Value> {
                 .stroke_mm
                 .map(|mm| mm * plan.crop.width as f32 / plan.width);
             stencil.draw(image, pass, stroke)?;
+            if pass != Pass::Shadows {
+                corrections.paint(root, image, false, true)?;
+            } else if corrections.layers.iter().any(|layer| layer.correction) {
+                let prior = image.pixels().map(|p| p[0]).collect::<Vec<_>>();
+                corrections.paint(root, image, false, true)?;
+                for (pixel, old) in image.pixels_mut().zip(prior) {
+                    let value = pixel[0].max(old);
+                    pixel.0[..3].fill(value);
+                }
+            }
         }
         Ok(())
     };

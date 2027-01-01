@@ -11,6 +11,8 @@ import { wrapProfiles, type Wrap } from './wrap.ts'
 const extended: Wrap = {
   ...wrapProfiles.Sleeve,
   mesh: Array.from({ length: 9 }, (_, i) => [i / 10, (8 - i) / 10]),
+  skin: 0.85,
+  cover: 0.3,
   texture: 0.5,
   age: 0.2,
   occlusion: 1,
@@ -43,6 +45,8 @@ test('controlled geometry and skin settings reject corrupt payloads', () => {
     { mesh: [[0, 0]] },
     { mesh: Array.from({ length: 9 }, () => [1.05, 0]) },
     { mesh: Array.from({ length: 9 }, () => [0, 0, 1]) },
+    { skin: 1.01 },
+    { cover: -0.1 },
     { joint: -1.1 },
     { pivot: 1.001 },
     { texture: -0.01 },

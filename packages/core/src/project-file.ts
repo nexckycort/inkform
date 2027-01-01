@@ -1,7 +1,10 @@
 import * as Schema from 'effect/Schema'
 import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
 import type { Studio } from './index.ts'
+import { letteringSchema } from './lettering.ts'
 import { libraryDecoder } from './library.ts'
+import { modes } from './modes.ts'
+import { psdDecoders } from './psd.ts'
 import { stencilPresets } from './stencil.ts'
 import { wrapProfiles, wrapSchema as wrap } from './wrap.ts'
 const unit = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
@@ -20,22 +23,14 @@ const light = Schema.Struct({
 const lights = Schema.Tuple([light, light])
 const asset = Schema.String.check(Schema.isPattern(/^(aurora|[0-9]+)\.png$/))
 const layer = Schema.Struct({
-  lettering: Schema.optionalKey(
-    Schema.Struct({
-      text: Schema.String.check(
-        Schema.isBetweenLength(1, 80),
-        Schema.isPattern(/^(?:[^\r\n]*\n){0,3}[^\r\n]*$/)
-      ),
-      font: Schema.Literals([
-        'Script',
-        'Hand',
-        'Serif',
-        'Mono',
-        'Heavy',
-        'Narrow',
-      ]),
-    })
+  lettering: Schema.optionalKey(letteringSchema),
+  reference: Schema.optionalKey(Schema.Boolean),
+  correction: Schema.optionalKey(Schema.Boolean),
+  locked: Schema.optionalKey(Schema.Boolean),
+  group: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 12 }))
   ),
+  blend: Schema.optionalKey(Schema.Literals(modes)),
   mask: Schema.optionalKey(asset),
   wrap: Schema.optionalKey(wrap),
   file: asset,
@@ -67,6 +62,7 @@ const scene = Schema.Struct({
   ]),
   stencil: Schema.optionalKey(
     Schema.Struct({
+      preserve: Schema.optionalKey(unit),
       detail: unit,
       weight: unit,
       shade: unit,
@@ -178,6 +174,12 @@ const crop = Schema.Struct({
   height: dimension,
 })
 export const engineDecoders = {
+  ...psdDecoders,
+  brushPresets: Schema.decodeUnknownSync(Schema.Array(Schema.String)),
+  timelapse: Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String })),
+  isolate: Schema.decodeUnknownSync(
+    Schema.Struct({ foreground: asset, background: asset })
+  ),
   pack: Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String })),
   inspect: Schema.decodeUnknownSync(Schema.Unknown),
   unpack: decodeStudio,
@@ -186,6 +188,7 @@ export const engineDecoders = {
   library: libraryDecoder,
   brush: Schema.decodeUnknownSync(Schema.Struct({ file: asset })),
   upscale: decodeImage,
+  lettering: decodeImage,
   fitWrap: Schema.decodeUnknownSync(
     Schema.Struct({
       x: coordinate,

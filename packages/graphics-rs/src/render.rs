@@ -14,6 +14,12 @@ use std::{
 pub struct Layer {
     pub file: String,
     pub(crate) mask: Option<String>,
+    #[serde(default)]
+    pub(crate) reference: bool,
+    #[serde(default)]
+    pub(crate) correction: bool,
+    #[serde(default)]
+    blend: crate::blend::Mode,
     visible: bool,
     opacity: f32,
     x: f32,
@@ -308,6 +314,7 @@ impl Scene {
         {
             if self.style == "transfer" {
                 self.stencil.apply(&mut output)?;
+                self.paint(root, &mut output, draft, true)?;
             }
             return Ok(output);
         }
@@ -333,6 +340,9 @@ impl Scene {
         if self.style == "transfer" {
             self.stencil.apply(&mut output)?;
         }
+        if matches!(self.style.as_str(), "stencil" | "transfer") {
+            self.paint(root, &mut output, draft, true)?;
+        }
         Ok(output)
     }
     fn compose(
@@ -348,11 +358,27 @@ impl Scene {
             h,
             Rgba([255, 255, 255, if transparent { 0 } else { 255 }]),
         );
+        self.paint(root, &mut output, draft, false)?;
+        Ok(output)
+    }
+    pub(crate) fn paint(
+        &self,
+        root: &Path,
+        output: &mut RgbaImage,
+        draft: bool,
+        corrections: bool,
+    ) -> Result<()> {
+        let (w, h) = output.dimensions();
         let (wf, hf) = (w as f32, h as f32);
         let [yaw, pitch] = self.angle;
         let flat = yaw == 0. && pitch == 0.;
         let reduced = draft || w < self.width || h < self.height;
-        for layer in self.layers.iter().filter(|l| l.visible && l.opacity > 0.) {
+        for layer in self.layers.iter().filter(|l| {
+            l.visible
+                && l.opacity > 0.
+                && (l.correction && matches!(self.style.as_str(), "stencil" | "transfer"))
+                    == corrections
+        }) {
             let load = |name: &str| -> Result<Rc<RgbaImage>> {
                 let path = file(root, name)?;
                 let preview = path.with_extension("preview.png");
@@ -368,11 +394,12 @@ impl Scene {
             let (sn, cs) = layer.rotation.to_radians().sin_cos();
             let fit = layer.scale.max(0.01) * (wf / sw).min(hf / sh);
             let wrap = layer.wrap.projection(sw, sh);
-            let skin = layer.wrap.surface(&output, layer.x, layer.y);
+            let skin = layer.wrap.surface(output, layer.x, layer.y);
             let identity = flat
                 && skin.is_none()
                 && wrap.is_none()
                 && !layer.flip
+                && layer.blend == crate::blend::Mode::Normal
                 && !layer.ink
                 && layer.scale == 1.
                 && layer.rotation == 0.
@@ -387,7 +414,7 @@ impl Scene {
                 && grade.is_none()
                 && local.is_none()
             {
-                imageops::overlay(&mut output, &*src, 0, 0);
+                imageops::overlay(output, &*src, 0, 0);
                 continue;
             }
             let opacity = layer.opacity.clamp(0., 1.) / 255.;
@@ -444,9 +471,9 @@ impl Scene {
                 if let Some(lighting) = &local {
                     lighting.apply(&src, sx, sy, &mut p);
                 }
-                if let Some(skin) = &skin {
-                    skin.apply(&mut p, dst);
-                }
+                let substrate = skin
+                    .as_ref()
+                    .map_or(*dst, |s| s.apply_at(&mut p, dst, x, y));
                 let a = p[3] as f32 * opacity;
                 if a == 0. {
                     continue;
@@ -456,17 +483,20 @@ impl Scene {
                 let mix = if dst[3] == 255 { a } else { a / coverage };
                 for i in 0..3 {
                     let base = dst[i] as f32;
-                    let ink = if layer.ink {
-                        1. - below + below * base / 255.
+                    let src = p[i] as f32;
+                    let mode = if layer.ink {
+                        crate::blend::Mode::Multiply
                     } else {
-                        1.
+                        layer.blend
                     };
-                    dst[i] = (base * (1. - mix) + p[i] as f32 * ink * mix + 0.5) as u8
+                    let blended = mode.apply(substrate[i] as f32, src);
+                    dst[i] =
+                        (base * (1. - mix) + (src + below * (blended - src)) * mix + 0.5) as u8;
                 }
                 dst[3] = (coverage * 255. + 0.5) as u8;
             }
         }
-        Ok(output)
+        Ok(())
     }
     fn scan_gray(
         &self,

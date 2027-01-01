@@ -34,6 +34,7 @@ import { Image, ScrollView, View, useWindowDimensions } from 'react-native'
 import { Button, Orb, Range, Title, mint, s } from '../components/ui'
 import { Text, Pressable, LayerName } from '../locale'
 import { type Draft, useDraft } from './draft'
+import { LayerOptions } from './layer-options'
 import { LightPresets } from './light-presets'
 import { Targets, type Target } from './targets'
 
@@ -353,6 +354,7 @@ type LayerProps = Edits & {
   editText: () => void
   add: () => void
   tryPhoto: () => void
+  isolate: () => void
   split: () => void
 }
 export function Layers({
@@ -367,7 +369,9 @@ export function Layers({
   editText,
   tryPhoto,
   split,
+  isolate,
 }: LayerProps) {
+  const [options, show] = useState(false)
   const [param, setParam] = useState<
     'scale' | 'rotation' | 'opacity' | 'x' | 'y'
   >('scale')
@@ -377,10 +381,13 @@ export function Layers({
     draft.subscribe,
     () => draft.read()?.layers[index]?.[param] ?? current[param]
   )
-  const change = (patch: Partial<Layer>) => ({
-    ...base,
-    layers: replace(layers, index, patch),
-  })
+  const change = (patch: Partial<Layer>) =>
+    current.locked && ('x' in patch || 'y' in patch)
+      ? base
+      : {
+          ...base,
+          layers: replace(layers, index, patch),
+        }
   const reorder = (next: number) => {
     const list = layers.slice()
     list.splice(index, 1)
@@ -390,6 +397,15 @@ export function Layers({
   }
   return (
     <View style={s.panel}>
+      {options && (
+        <LayerOptions
+          scene={base}
+          index={index}
+          apply={apply}
+          split={isolate}
+          close={() => show(false)}
+        />
+      )}
       <Title text='Layers'>
         <View style={[s.row, { gap: 3 }]}>
           <Button
@@ -438,6 +454,11 @@ export function Layers({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={s.row}
       >
+        <Button
+          label='Layer options'
+          icon={SlidersHorizontal}
+          onPress={() => show(true)}
+        />
         {layers.map((l, i) => (
           <Pressable
             key={l.file + '-' + i}
@@ -488,7 +509,9 @@ export function Layers({
           style={{ paddingHorizontal: 8 }}
           disabled={!index && !current.ink}
           active={current.ink}
-          onPress={() => apply(change({ ink: !current.ink }), 'Ink on skin')}
+          onPress={() =>
+            apply(change({ ink: !current.ink, blend: 'Normal' }), 'Ink on skin')
+          }
         />
         <Button
           variant='icon'

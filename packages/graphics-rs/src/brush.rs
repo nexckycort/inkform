@@ -279,6 +279,28 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
                 *pixel = next;
             }
         }
+        "isolate" => {
+            let mut subject = GrayImage::from_pixel(size.0, size.1, Luma([255]));
+            subject::isolate(&path, &mut subject)?;
+            let mut found = false;
+            let mut retained = false;
+            for (fg, bg) in subject.iter_mut().zip(mask.iter_mut()) {
+                if *fg >= 128 {
+                    *fg = *bg;
+                    *bg = 0;
+                    found |= *fg != 0;
+                } else {
+                    *fg = 0;
+                    retained |= *bg != 0;
+                }
+            }
+            if !found || !retained {
+                return Err("No distinct foreground and background.".into());
+            }
+            return Ok(
+                json!({"foreground":save_mask(root,&subject)?,"background":save_mask(root,&mask)?}),
+            );
+        }
         "subject" => {
             changed = subject::isolate(&path, &mut mask)?;
         }

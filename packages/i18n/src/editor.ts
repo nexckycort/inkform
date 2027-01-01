@@ -1,4 +1,40 @@
 export const editor = {
+  Subject: 'Sujeto',
+  Background: 'Fondo',
+  'Import layered PSD': 'Importar PSD con capas',
+  'Export layered PSD': 'Exportar PSD con capas',
+  'Hidden layers are included. Reference layers are excluded.':
+    'Se incluyen las capas ocultas y se excluyen las referencias.',
+  '3D body preview': 'Vista corporal 3D',
+  'Layer options': 'Opciones de capas',
+  Group: 'Agrupar',
+  Ungroup: 'Desagrupar',
+  'Lock position': 'Bloquear posición',
+  Reference: 'Referencia',
+  Pinned: 'Fijada',
+  'References stay in the editable project and are excluded from artwork exports. Drag a group on the canvas to move it together.':
+    'Las referencias se conservan en el proyecto y se excluyen al exportar el diseño. Arrastra un grupo para moverlo en conjunto.',
+  'Blend mode': 'Modo de fusión',
+  Multiply: 'Multiplicar',
+  Screen: 'Trama',
+  Overlay: 'Superponer',
+  'Soft light': 'Luz suave',
+  Darken: 'Oscurecer',
+  Lighten: 'Aclarar',
+  'Separate subject and background': 'Separar sujeto y fondo',
+  'Show a non-reference layer first.':
+    'Muestra una capa que no sea de referencia.',
+  'No distinct foreground and background.':
+    'No se distinguen el sujeto y el fondo.',
+  'Auto skin mask': 'Máscara de piel automática',
+  'Cover-up': 'Cobertura',
+  'Old ink coverage': 'Cobertura de tinta anterior',
+  'Auto fit estimates curvature from shading on a flat design. Adjust it in Shape.':
+    'El ajuste automático estima la curvatura usando las sombras del diseño plano. Ajústala en Forma.',
+  'The mask follows nearby skin tones. Lower it if the design disappears.':
+    'La máscara sigue los tonos de piel cercanos. Redúcela si desaparece el diseño.',
+  'Place the design over old ink. Dark areas cover more than light ones. This is a visual estimate.':
+    'Coloca el diseño sobre tinta anterior. Las zonas oscuras cubren más que las claras. Es una estimación visual.',
   Light: 'Luz',
   Photo: 'Foto',
   Design: 'Diseño',

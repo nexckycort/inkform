@@ -7,6 +7,8 @@ const signed = Schema.Number.check(
 const pin = Schema.Tuple([signed, signed])
 
 export const wrapSchema = Schema.Struct({
+  skin: Schema.optionalKey(unit),
+  cover: Schema.optionalKey(unit),
   curve: unit,
   taper: signed,
   bend: signed,

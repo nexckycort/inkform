@@ -62,6 +62,9 @@ export async function saveFile(project: Studio) {
 }
 
 export type StudioAction =
+  | 'body'
+  | 'exportPsd'
+  | 'importPsd'
   | 'library'
   | 'sample'
   | 'gallery'
@@ -101,6 +104,9 @@ export function StudioMenu({
     ],
     ['sync', 'Sync folder', FolderSync],
     ['open', 'Open project file', FolderOpen],
+    ['body', '3D body preview', Layers],
+    ['importPsd', 'Import layered PSD', FolderOpen],
+    ['exportPsd', 'Export layered PSD', Save],
     ['save', 'Save project file', Save],
     ['sample', 'Sample project', ImagePlus],
   ] as const
@@ -163,6 +169,15 @@ export function StudioMenu({
                       [
                         { text: 'Cancel', style: 'cancel' },
                         { text: 'Upscale', onPress: () => perform(action) },
+                      ]
+                    )
+                  } else if (action === 'exportPsd') {
+                    Alert.alert(
+                      'Export layered PSD',
+                      'Hidden layers are included. Reference layers are excluded.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Continue', onPress: () => perform(action) },
                       ]
                     )
                   } else if (action === 'save') {

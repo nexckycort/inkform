@@ -263,6 +263,20 @@ fn subject_cutout_uses_the_bundled_model_and_preserves_a_manual_mask() -> Result
     assert!(result[(5, 5)][0] < 15);
     assert_eq!(fs::read(source)?, fs::read(root.join("aurora.png"))?);
     assert_eq!(prior, image::open(root.join(original_mask))?.into_luma8());
+    let masks = command(
+        &root,
+        &base,
+        &json!({"action":"isolate","index":0,"strokes":[]}),
+    )?;
+    let load = |key: &str| -> Result<_> {
+        Ok(image::open(root.join(masks[key].as_str().unwrap()))?.into_luma8())
+    };
+    let (fg, bg) = (load("foreground")?, load("background")?);
+    assert!(fg
+        .iter()
+        .zip(bg.iter())
+        .zip(prior.iter())
+        .all(|((&a, &b), &p)| a.max(b) == p && a.min(b) == 0));
     fs::remove_dir_all(root)?;
     Ok(())
 }
