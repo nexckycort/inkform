@@ -24,6 +24,11 @@ internal fun writeVideo(context: Context, plan: JSONObject): String {
         setInteger(MediaFormat.KEY_FRAME_RATE, 10)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
     }
+    // Share targets can open the URI after the chooser returns.
+    val cutoff = System.currentTimeMillis() - 86_400_000L
+    context.cacheDir.listFiles { _, name ->
+        name.startsWith("Inkform-timelapse-") && name.endsWith(".mp4")
+    }?.forEach { if (it.lastModified() in 1L until cutoff) it.delete() }
     val file = File.createTempFile("Inkform-timelapse-", ".mp4", context.cacheDir)
     var complete = false
     try {

@@ -70,3 +70,11 @@ test('video fits each step without stretching and holds the last edit', () => {
   expect(() => videoPlan([scene])).toThrow()
   expect(() => videoPlan(Array(61).fill(scene))).toThrow()
 })
+
+test('video alignment stays within the encoder limit for odd canvas sizes', () => {
+  const scene = initial({ width: 169, height: 11, file: 'ink.png' }).entries[0]
+    .scene
+  const plan = videoPlan([scene, scene])
+  expect([plan.width, plan.height]).toEqual([720, 128])
+  expect(plan.frames[0]).toMatchObject({ w: 720, h: 47 })
+})

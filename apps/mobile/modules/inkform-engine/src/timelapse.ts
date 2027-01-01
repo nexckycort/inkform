@@ -5,9 +5,9 @@ export function videoPlan(frames: readonly Scene[]) {
     throw new Error('Choose between 2 and 60 history steps')
   }
   const last = frames[frames.length - 1]!
-  const scale = 720 / Math.max(last.width, last.height)
+  const longest = Math.max(last.width, last.height)
   const align = (edge: number) =>
-    Math.max(128, Math.ceil((edge * scale) / 16) * 16)
+    Math.max(128, Math.ceil((edge * 720) / (longest * 16)) * 16)
   const width = align(last.width)
   const height = align(last.height)
   return {

@@ -115,8 +115,16 @@ RCT_EXPORT_METHOD(exportVideo:(NSString *)request resolve:(RCTPromiseResolveBloc
     reject(@"INK_VIDEO", @"Invalid time-lapse", error);
     return;
   }
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSString *directory = NSTemporaryDirectory();
+  for (NSString *file in [files contentsOfDirectoryAtPath:directory error:NULL]) {
+    if (![file hasPrefix:@"Inkform-timelapse-"] || ![file hasSuffix:@".mp4"]) continue;
+    NSString *path = [directory stringByAppendingPathComponent:file];
+    NSDate *modified = [files attributesOfItemAtPath:path error:NULL].fileModificationDate;
+    if (modified.timeIntervalSinceNow < -86400) [files removeItemAtPath:path error:NULL];
+  }
   NSString *name = [NSString stringWithFormat:@"Inkform-timelapse-%@.mp4", NSUUID.UUID.UUIDString];
-  NSURL *url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+  NSURL *url = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:name]];
   AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeMPEG4 error:&error];
   if (!writer || !WriteStills(writer, frames, width, height, end)) {
     if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
