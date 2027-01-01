@@ -2,6 +2,10 @@
 
 Inkform uses native Android and iOS projects. Both platforms use the identifier `cc.evuo.inkform`. Expo Application Services (EAS) manages signing credentials and build numbers. The runners compile React Native and Rust locally. No Expo prebuild or over-the-air updates are required.
 
+## Check iOS without distribution credentials
+
+Run **iOS build check** manually in GitHub Actions to link an unsigned release app for a generic iOS device. The job checks for the executable and embedded JavaScript bundle. It uses no signing credentials, leaves the EAS build number unchanged and does not upload an artifact.
+
 ## Build and distribute
 
 Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.

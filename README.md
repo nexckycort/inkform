@@ -4,28 +4,41 @@ Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve imag
 
 ## Combine your own images
 
-1. Choose **Import → Gallery** to start with a background. Import replaces the current project and its history, so export a PNG first if you want to keep the result.
+1. Open **Studio** using the image-plus icon and choose **New from gallery**. Inkform keeps the previous design in the local library before switching. Change between [English and Spanish](docs/i18n.md) in this menu.
 2. Choose **Layers → Add** for each additional illustration. Transparent PNGs let lower layers show through. The gallery can supply your own images. The bundled artwork is optional.
 3. Select a layer, drag it on the canvas, then adjust its scale, rotation or opacity. Use the eye icon to check each element in isolation. Raise and lower change the stacking order.
 4. Choose **Light** to position two colored lights for the whole composition or for a single layer. Choose **Color** to adjust that layer independently. **Style** offers contrast, graphite, black and stencil treatments. Hold the comparison control to see the original background.
-5. **Export** offers a PNG at project resolution or a print PDF. Imported images are normalized to a maximum long edge of 3072 pixels. One project is saved locally with up to 60 history entries.
+5. **Export** offers opaque or transparent PNG, ink-only PNG, SVG and print-ready PDF. Imported images are normalized to a maximum long edge of 4096 pixels. The working design autosaves locally with up to 60 history entries.
+
+## Studio
+
+- Open **Studio → Projects & clients** to save a version, duplicate a design, organize flash, add an appointment or prepare a quote. The [library guide](docs/library.md) covers local approvals and client history.
+- Save or open a portable project with all its source images, masks, editable lettering and undo steps. **Sync folder** lets two devices exchange revisions using a folder that both can access. Each transfer requires a user action. See [project files](docs/portable.md).
+- **Add lettering** places text on a transparent layer. Select that layer and choose **Edit lettering** to change the font or words. See [native output](docs/output.md).
+- **Brush → Mask** hides and reveals pixels on one layer. Use **Remove background** to select connected background colors or paint the subject and choose **Keep object**. Tune tolerance on difficult edges. These tools use color and connectivity. Review holes, highlights and low-contrast backgrounds before exporting.
+- **Brush → Draw** provides pen, pencil and shading tips, with stylus pressure where available. The first correction on a stencil takes a snapshot and keeps the strokes separate. Undo restores the original settings. For separated print passes, prepare the stencil before freezing it.
+- In **Layers** or **Wrap**, use two fingers to rotate and resize the active layer. Other tools use two fingers for viewport zoom.
 
 ## Prepare an appointment
 
-- **Style → Stencil** starts with Fine, Bold or Portrait. Adjust detail, line weight and shadow dots independently. Classic retains the previous stencil effect.
+- **Style → Stencil** starts with Fine, Bold, Portrait, Animal, Flower, Sculpture or Drawing. Adjust detail, line weight, line pattern, spacing and shadow dots independently. Classic retains the previous stencil effect.
 - **Layers → Try on photo** places a rendered copy of the visible design on a chosen photo. Drag, change opacity, mirror or adjust X and Y. Undo the placement to return to the editable composition. **Ink on skin** multiplies the layer into the underlying photo so white paper disappears. Use **Wrap** to follow the underlying surface.
 - **Brush** remembers three diameter shortcuts during an editing session. Hold one to store the current size. Tap to recall it.
-- **Export → Print PDF** accepts width or height in centimeters or inches. Choose **Trim margins** to size the detected artwork. Near-white pixels with all channels at least 248 count as paper. Check the proof for stray marks. **Mirror transfer** reflects the entire design before tiling.
-- Print the PDF on A4 or Letter at actual size (100%). Check that the guide measures 50 mm. Each page has a 12 mm margin. Align neighboring sheets using the marks in the 8 mm overlap. The layout supports up to 36 pages. A warning below 150 ppi prompts a check of the original detail.
+- **Export → Print PDF** accepts width or height in centimeters or inches. Choose **Trim margins** to size the detected artwork. Near-white pixels with all channels at least 248 count as paper. Check the proof for stray marks. Tap two points on the preview to measure a section. **Mirror transfer** reflects the entire design before tiling.
+- Print the PDF on A4, Letter, A3, Legal or Tabloid at actual size (100%). Check that the guide measures 50 mm. Each page has a 12 mm margin. Align neighboring sheets using the marks in the 8 mm overlap. The layout supports up to 36 pages. A warning below 150 ppi prompts a check of the original detail.
+
+See [print profiles, multi-size proofs, stroke widths and separated passes](docs/stencil-print.md) and [system printer compatibility](docs/output.md).
 
 See the [review findings and feature comparison](docs/competitive-research.md) for the motivation and remaining gaps.
 
 ## Wrap a tattoo around a body part
 
 1. Choose **Wrap → Try on photo** or add a design above an existing photo in Layers. Select the design thumbnail. Drag its center onto the part of the body you want to cover.
-2. Choose **Arm**, **Leg**, **Shoulder** or **Back** as a starting point. **Auto fit** samples the visible layers below the design. It looks for two contrasting edges around the center and estimates position, rotation, scale, taper and bend. Starting from Flat uses the Arm curvature.
+2. Choose **Arm**, **Leg**, **Shoulder**, **Back**, **Sleeve**, **Elbow** or **Knee** as a starting point. **Auto fit** samples the visible layers below the design. It looks for two contrasting edges around the center and estimates position, rotation, scale, taper and bend. Starting from Flat uses the Arm curvature.
 3. Use **Shape** to control how the sides recede, which end narrows, how the centerline bends and how the surface rounds toward the ends. In **Placement**, refine scale, rotation and opacity. The long axis of the wrap follows layer rotation.
 4. Hold the comparison button to see the same placement flat. **Flat** clears only the surface settings. Undo reverses an entire automatic fit in one step. PNG and PDF include the current projection and all visible layers.
+
+The **Mesh** tab moves nine control points. **Joint** adjusts flex and pivot. **Skin** controls texture, faded ink and suppression of areas that differ from the center sample. This simulates appearance and cannot predict healing. **Live camera** follows one point on a moving camera image. Scale and angle remain manual. See the [camera guide](docs/live.md).
 
 Auto fit runs locally on a reduced image. Clear silhouettes work best. Clothing, shadows, other tattoos, a cropped limb or a busy background can confuse the edge detector. For a broad back or shoulder, start with the manual profile. This is a photo simulation. Keep the original flat artwork for stencil printing.
 
@@ -47,7 +60,7 @@ Use **Light → All** for the final composition or tap a numbered thumbnail to w
 
 Hold the eye in the Color panel to bypass only the current layer's color correction. Reset clears that layer's color settings while retaining its lights. Global monochrome styles can suppress layer colors. Use **Style → Original** to see them.
 
-Version 4 adds a per-layer surface projection. Opening versions 1 through 3 keeps every layer flat and preserves history, placement and the Classic stencil. Missing adjustments start neutral. Autosave upgrades the file. Earlier releases cannot edit the upgraded file.
+Version 5 adds masks, lettering, extended surface and stencil settings, and larger canvases. Version 4 anatomical settings remain intact. Opening versions 1 through 3 keeps every layer flat and preserves history, placement and the Classic stencil. Missing adjustments start neutral. Autosave upgrades the file. Earlier releases cannot edit the upgraded file.
 
 ## Get started
 
@@ -88,7 +101,7 @@ Xcode runs `scripts/ios-rust.sh` and links the static library. To install on an 
 
 The editor works offline. To enable remote variations, copy `apps/gateway/.env.example` to `apps/gateway/.env` and set a private access token, provider key, HTTPS editing endpoint and one to four comma-separated model names. Run `pnpm --filter @inkform/gateway start`. The gateway listens on loopback port 3030 by default. For mobile access, place it behind a private HTTPS reverse proxy with usage limits.
 
-The provider must accept a bearer-authenticated multipart POST with `image`, `model` and `prompt` fields and return an image in `data[0].b64_json`. Enter the gateway base URL and access code in **AI**. Connecting requests `/models`. Generating sends the composed PNG and prompt to `/edit` once per model and may incur charges. Keep the provider key on the server. Connection credentials are excluded from project files.
+Read the [gateway contract, setup and input disclosure](docs/ai.md). Connect in **AI**, select one or more models, review the listed inputs and choose **Generate**. Reference creation, blending, masked editing, expansion, style changes, enhancement and cover-up concepts send different inputs. Each selected model may incur a charge. The access code stays out of project files. Offline enlargement uses interpolation and sharpening.
 
 ## Repository layout
 

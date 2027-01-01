@@ -58,3 +58,23 @@ A four-page 35 × 52.5 cm A4 PDF was inspected with Poppler. The 50 mm guide spa
 5. Reopen and export PNG and PDF. The projection should match the settled canvas. A photo mockup contains the background, so return to the original design for a flat transfer.
 
 Rust tests exercise seven synthetic contours with known angles, both bend directions, blank inputs, independent profile components, partial alpha, reflection, bounds, preview and export. The automated fit tolerance is one degree for these controlled examples. Further testing on real body photos with complex backgrounds and on physical iOS devices remains open.
+
+## Studio and project format 5
+
+The Android release walkthrough used an API 37 emulator and an existing version 4 photo composition. It retained both layers, restored Spanish on restart, saved and reopened a named library version, moved a mesh pin and undid the move. During camera startup the Android image decoder initially divided by zero. After initializing the sampling factor to one, the camera opened, reported a lost anchor on a featureless surface and allowed manual placement. Closing returned to the editor.
+
+A second pass inserted lettering, changed its typeface, saved a revision through Android's folder picker and reopened it with all three layers. The 203 dpi thermal option opened the system print dialog with a one-page A4 PDF. The job was canceled before printing. In a 12 cm square preview, two taps half a width apart measured 6 cm. Mirroring preserved the reading and switching to inches displayed 2.36 in. The [project transfer](portable.md), [live camera](live.md), [library](library.md), [lettering](output.md), [stencil](stencil-print.md) and [AI](ai.md) guides list the operating limits and follow-up checks.
+
+Repeat on physical Android and iOS hardware with a pressure-sensitive pen. Check transfer in both directions through a shared provider, including simultaneous revisions and unavailable files. Compare tracking under motion and occlusion. Verify real thermal output, obtain permission for any client photo sent to a live provider and test generation separately from the simulated provider suite.
+
+## Product acceptance targets
+
+These are targets for a field trial. Report the sample size and failures next to each measurement. Keep participant information and artwork outside source control.
+
+| Target | Procedure |
+| --- | --- |
+| Prepare a standard stencil in under 30 seconds | Time from selecting an image to a correctly sized, shareable PDF. Report the median and slowest run across the same original images on each phone. |
+| Sustain 60 fps on a mid-range phone | Use the [performance protocol](performance.md) and a 60 Hz screen. Measure new canvas frames separately from UI refreshes and include dropped frames and input latency. |
+| At least 95% of transfers print to scale on the first attempt | Print 20 or more jobs across 203 and 300 dpi devices. Record the requested and measured lengths, page seams, driver, scaling settings and retries. Agree on acceptable deviation before printing. |
+| Recover every saved project | Interrupt saves at different points. Restore from versions and portable files. Compare layer count, source images, masks, lettering, undo history and a rendered reference. Confirm rejected imports leave the working canvas intact. |
+| At least 8 of 10 artists prefer Inkform | Compare anonymized, randomized results at the same size and resolution using the same printer. Include portraits, fine drawings, joints and full sleeves. Allow ties and record the reason for each choice. |
