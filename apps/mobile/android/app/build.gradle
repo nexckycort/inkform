@@ -84,7 +84,7 @@ android {
         applicationId "cc.evuo.inkform"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode = (System.getenv("INKFORM_VERSION_CODE") ?: "1").toInteger()
+        versionCode 1
         versionName "1.0"
     }
     signingConfigs {
