@@ -19,6 +19,19 @@ const locales = await apple(path + '/appStoreVersionLocalizations')
 for (const local of locales) {
   const { locale, description, keywords, supportUrl, marketingUrl } = local.attributes
   console.log('Listing', locale, { description: !!description, keywords: !!keywords, supportUrl, marketingUrl })
+  if (locale === 'es-MX') {
+    const read = key => readFileSync('apps/mobile/store/app-store/es-MX/' + key + '.txt','utf8').trim()
+    const values = {
+      description: description || read('description'),
+      keywords: keywords || read('keywords'),
+      supportUrl: supportUrl || 'https://inkform.evuo.cc/',
+      marketingUrl: marketingUrl || 'https://inkform.evuo.cc/',
+    }
+    const updated = await apple(local.type + '/' + local.id, {
+      type: local.type, id: local.id, attributes: values,
+    })
+    console.log('Listing verified', Object.keys(values).every(k=>updated.attributes[k] === values[k]))
+  }
   const sets = await apple('appStoreVersionLocalizations/' + local.id + '/appScreenshotSets')
   for (const set of sets) {
     const screens = await apple('appScreenshotSets/' + set.id + '/appScreenshots')
@@ -38,7 +51,17 @@ await check(root + '/appPriceSchedule', price => console.log('Price schedule', !
 await check(root + '/appAvailabilityV2', availability => console.log('Availability', !!availability))
 for (const info of await apple(root + '/appInfos')) {
   const item = 'appInfos/' + info.id
-  await check(item + '/primaryCategory', category => console.log('Category',category?.id))
+  const category = await apple(item + '/primaryCategory')
+  if (!category) await apple(item, {type:info.type,id:info.id, relationships:{
+    primaryCategory:{data:{type:'appCategories',id:'GRAPHICS_AND_DESIGN'}}
+  }})
+  console.log('Category', (await apple(item + '/primaryCategory')).id)
   await check(item + '/ageRatingDeclaration', rating => console.log('Rating fields missing',Object.values(rating.attributes).filter(x=>x===null).length))
 }
 await check('builds?filter[app]=6855169486&limit=10', builds => console.log('Builds', builds.map(b=>[b.attributes.version,b.attributes.processingState,b.attributes.usesNonExemptEncryption])))
+
+const schedule = await apple(root + '/appPriceSchedule')
+if (schedule) {
+  await check('appPriceSchedules/' + schedule.id + '/manualPrices?limit=200', prices => console.log('Manual prices',prices.length))
+  await check('appPriceSchedules/' + schedule.id + '/baseTerritory', base => console.log('Base territory', base?.id))
+}
