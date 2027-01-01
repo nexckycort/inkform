@@ -74,7 +74,9 @@ fn project_cut_move_erase_and_export() -> Result<()> {
 #[test]
 fn rejects_path_escape_and_invalid_frame() {
     assert!(file(Path::new("."), "../outside.png").is_err());
-    let scene: Scene = serde_json::from_value(scene("1.png", 4096, 2)).unwrap();
+    let limit: Scene = serde_json::from_value(scene("1.png", 4096, 2)).unwrap();
+    assert_eq!(limit.dimensions(4096).unwrap(), (4096, 2));
+    let scene: Scene = serde_json::from_value(scene("1.png", 4097, 2)).unwrap();
     assert!(scene.dimensions(1080).is_err());
     assert!(preview(Path::new("."), "{}", &mut []).is_err());
 }

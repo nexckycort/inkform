@@ -3,7 +3,7 @@ import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
 import type { Studio } from './index.ts'
 import { libraryDecoder } from './library.ts'
 import { stencilPresets } from './stencil.ts'
-import { wrapProfiles } from './wrap.ts'
+import { wrapProfiles, wrapSchema as wrap } from './wrap.ts'
 const unit = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
 const coordinate = Schema.Number.check(
   Schema.isBetween({ minimum: -1, maximum: 1 })
@@ -18,12 +18,6 @@ const light = Schema.Struct({
   color: Schema.Tuple([unit, unit, unit]),
 })
 const lights = Schema.Tuple([light, light])
-const wrap = Schema.Struct({
-  curve: unit,
-  taper: coordinate,
-  bend: coordinate,
-  dome: unit,
-})
 const asset = Schema.String.check(Schema.isPattern(/^(aurora|[0-9]+)\.png$/))
 const layer = Schema.Struct({
   mask: Schema.optionalKey(asset),
