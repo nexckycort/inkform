@@ -1,6 +1,7 @@
 import * as Schema from 'effect/Schema'
 import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
 import type { Studio } from './index.ts'
+import { libraryDecoder } from './library.ts'
 import { stencilPresets } from './stencil.ts'
 import { wrapProfiles } from './wrap.ts'
 const unit = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))
@@ -8,7 +9,7 @@ const coordinate = Schema.Number.check(
   Schema.isBetween({ minimum: -1, maximum: 1 })
 )
 const dimension = Schema.Int.check(
-  Schema.isBetween({ minimum: 1, maximum: 3072 })
+  Schema.isBetween({ minimum: 1, maximum: 4096 })
 )
 const light = Schema.Struct({
   x: coordinate,
@@ -23,9 +24,11 @@ const wrap = Schema.Struct({
   bend: coordinate,
   dome: unit,
 })
+const asset = Schema.String.check(Schema.isPattern(/^(aurora|[0-9]+)\.png$/))
 const layer = Schema.Struct({
+  mask: Schema.optionalKey(asset),
   wrap: Schema.optionalKey(wrap),
-  file: Schema.String.check(Schema.isPattern(/^(aurora|[0-9]+)\.png$/)),
+  file: asset,
   name: Schema.String,
   visible: Schema.Boolean,
   opacity: unit,
@@ -53,12 +56,28 @@ const scene = Schema.Struct({
     'transfer',
   ]),
   stencil: Schema.optionalKey(
-    Schema.Struct({ detail: unit, weight: unit, shade: unit })
+    Schema.Struct({
+      detail: unit,
+      weight: unit,
+      shade: unit,
+      subject: Schema.optionalKey(
+        Schema.Literals([
+          'General',
+          'Portrait',
+          'Animal',
+          'Flower',
+          'Sculpture',
+          'Drawing',
+        ])
+      ),
+      pattern: Schema.optionalKey(Schema.Literals(['Solid', 'Dash', 'Dot'])),
+      spacing: Schema.optionalKey(unit),
+    })
   ),
 })
-export const PROJECT_VERSION = 4
+export const PROJECT_VERSION = 5
 const studio = Schema.Struct({
-  version: Schema.Literals([1, 2, 3, PROJECT_VERSION]),
+  version: Schema.Literals([1, 2, 3, 4, PROJECT_VERSION]),
   index: Schema.Int,
   entries: Schema.Array(Schema.Struct({ title: Schema.String, scene })).check(
     Schema.isBetweenLength(1, 60)
@@ -94,7 +113,7 @@ export function decodeStudio(value: unknown): Studio {
               (item.ink === undefined || item.flip === undefined)
             )
               throw new Error('Missing layer placement')
-            if (project.version === 4 && !item.wrap)
+            if (project.version >= 4 && !item.wrap)
               throw new Error('Missing anatomical wrap')
             const placement = {
               wrap:
@@ -149,6 +168,18 @@ const crop = Schema.Struct({
   height: dimension,
 })
 export const engineDecoders = {
+  language: Schema.decodeUnknownSync(Schema.Boolean),
+  library: libraryDecoder,
+  brush: Schema.decodeUnknownSync(Schema.Struct({ file: asset })),
+  aiPrepare: Schema.decodeUnknownSync(
+    Schema.Struct({
+      image: Schema.String,
+      mask: Schema.optionalKey(Schema.String),
+    })
+  ),
+  aiResult: decodeImage,
+  aiDiscard: Schema.decodeUnknownSync(Schema.Boolean),
+  aiUpscale: decodeImage,
   fitWrap: Schema.decodeUnknownSync(
     Schema.Struct({
       x: coordinate,
@@ -162,7 +193,13 @@ export const engineDecoders = {
   ),
   bounds: Schema.decodeUnknownSync(crop),
   open: Schema.decodeUnknownSync(
-    Schema.Struct({ root: Schema.String, data: Schema.Unknown })
+    Schema.Struct({
+      root: Schema.String,
+      data: Schema.Unknown,
+      language: Schema.optionalKey(
+        Schema.NullOr(Schema.Literals(['en', 'es']))
+      ),
+    })
   ),
   save: Schema.decodeUnknownSync(Schema.Boolean),
   import: decodeImage,

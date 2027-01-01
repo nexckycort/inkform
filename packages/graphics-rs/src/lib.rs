@@ -72,8 +72,8 @@ fn decode(root: &Path, mut decoder: impl ImageDecoder) -> Result<Value> {
     let orientation = decoder.orientation()?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
-    if img.width().max(img.height()) > 3072 {
-        img = img.resize(3072, 3072, image::imageops::FilterType::Triangle)
+    if img.width().max(img.height()) > 4096 {
+        img = img.resize(4096, 4096, image::imageops::FilterType::Triangle)
     }
     let img = img.into_rgba8();
     Ok(json!({"file":store(root,&img)?,"width":img.width(),"height":img.height()}))
@@ -152,7 +152,18 @@ fn command(root: &Path, request: &str) -> Result<Value> {
             } else {
                 Value::Null
             };
-            return Ok(json!({"root":root,"data":data}));
+            let language = fs::read_to_string(root.join("language"))
+                .ok()
+                .filter(|v| matches!(v.as_str(), "en" | "es"));
+            return Ok(json!({"root":root,"data":data,"language":language}));
+        }
+        "language" => {
+            let value = req["language"]
+                .as_str()
+                .filter(|v| matches!(*v, "en" | "es"))
+                .ok_or("Unsupported language")?;
+            fs::write(root.join("language"), value)?;
+            return Ok(json!(true));
         }
         "save" => {
             let tmp = root.join("studio.tmp");
@@ -176,7 +187,7 @@ fn command(root: &Path, request: &str) -> Result<Value> {
         _ => (),
     }
     let scene: Scene = serde_json::from_value(req["scene"].clone())?;
-    let (w, h) = scene.dimensions(3072)?;
+    let (w, h) = scene.dimensions(4096)?;
     if op == "fitWrap" {
         let index = req["index"].as_u64().ok_or("Choose a design layer")?;
         return scene.fit_wrap(root, index as usize);
@@ -242,7 +253,7 @@ fn preview(root: &Path, json: &str, pixels: &mut [u8]) -> Result<()> {
         draft: bool,
     }
     let Frame { scene, w, h, draft } = serde_json::from_str(json)?;
-    scene.dimensions(3072)?;
+    scene.dimensions(4096)?;
     if w == 0 || h == 0 || w.max(h) > 2048 || pixels.len() != (w * h * 4) as usize {
         return Err("Invalid preview size".into());
     }

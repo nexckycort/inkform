@@ -41,7 +41,7 @@ test('branching from original drops redo and bounded history keeps original', ()
 test('project schema accepts saved projects and rejects corrupt or newer versions', () => {
   const current = sample()
   expect(decodeStudio(JSON.parse(JSON.stringify(current)))).toEqual(current)
-  expect(() => decodeStudio({ ...current, version: 5 })).toThrow('Update')
+  expect(() => decodeStudio({ ...current, version: 6 })).toThrow('Update')
   expect(() => decodeStudio({ ...current, index: 87 })).toThrow()
   expect(() => decodeStudio({})).toThrow()
 })
@@ -205,4 +205,22 @@ test('v3 placement migrates flat and wrap changes stay local to the layer and hi
       )
     ).toThrow()
   }
+})
+
+test('v4 history migrates without inventing masks, and v5 preserves mask references', () => {
+  const legacy = { ...sample(), version: 4 }
+  const migrated = decodeStudio(legacy)
+  expect(migrated.version).toBe(5)
+  expect(migrated.entries).toEqual(legacy.entries)
+  const base = migrated.entries[1]!.scene
+  const next = commit(migrated, editLayer(base, 0, { mask: '302.png' }), 'Mask')
+  expect(decodeStudio(JSON.parse(JSON.stringify(next)))).toEqual(next)
+  expect(() =>
+    decodeStudio(
+      commit(next, editLayer(base, 0, { mask: '../bad.png' }), 'Bad')
+    )
+  ).toThrow()
+  expect(() =>
+    decodeStudio(commit(next, { ...base, width: 4097 }, 'Oversize'))
+  ).toThrow()
 })

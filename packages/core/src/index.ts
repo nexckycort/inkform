@@ -19,6 +19,7 @@ export {
   type Light,
 } from './adjustments.ts'
 export type Layer = {
+  mask?: string
   name: string
   file: string
   visible: boolean
@@ -44,9 +45,14 @@ export type Scene = {
   style: string
   stencil: Stencil
 }
-export type Stroke = { points: number[][]; size: number; restore: boolean }
+export type Stroke = {
+  pressures?: number[]
+  points: number[][]
+  size: number
+  restore: boolean
+}
 export type Entry = { title: string; scene: Scene }
-export type Studio = { version: 4; entries: Entry[]; index: number }
+export type Studio = { version: 5; entries: Entry[]; index: number }
 export const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(v, b))
 export const layer = (file: string, name = 'Original'): Layer => ({
@@ -77,7 +83,7 @@ export function scene(image: ImageFile): Scene {
   }
 }
 export const initial = (image: ImageFile): Studio => ({
-  version: 4,
+  version: 5,
   index: 0,
   entries: [{ title: 'Original', scene: scene(image) }],
 })
@@ -100,7 +106,7 @@ export function commit(state: Studio, next: Scene, title: string): Studio {
     { title, scene: next },
   ]
   if (entries.length > 60) entries.splice(1, 1)
-  return { version: 4, entries, index: entries.length - 1 }
+  return { version: 5, entries, index: entries.length - 1 }
 }
 export function replace<T>(arr: T[], i: number, delta: Partial<T>) {
   return arr.map((it, j) => (j === i ? { ...it, ...delta } : it))
@@ -163,10 +169,6 @@ export function tryOn(photo: ImageFile, design: ImageFile): Scene {
     ],
   }
 }
-export type PrintOptions = {
-  crop?: { x: number; y: number; width: number; height: number }
-  axis: 'width' | 'height'
-  paper: 'A4' | 'Letter'
-  millimeters: number
-  mirror: boolean
-}
+export type { PrintOptions } from './stencil.ts'
+export * from './brush.ts'
+export * from './library.ts'

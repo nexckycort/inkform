@@ -11,7 +11,7 @@ use std::{
 #[derive(Deserialize, Clone, PartialEq)]
 pub struct Layer {
     pub file: String,
-    mask: Option<String>,
+    pub(crate) mask: Option<String>,
     visible: bool,
     opacity: f32,
     x: f32,
@@ -195,7 +195,7 @@ impl LayerLights {
 impl Scene {
     pub fn dimensions(&self, limit: u32) -> Result<(u32, u32)> {
         if self.width.min(self.height) == 0
-            || self.width.max(self.height) > 3072
+            || self.width.max(self.height) > 4096
             || self.layers.len() > 12
             || self.lights.len() > 2
         {
