@@ -1,4 +1,7 @@
-use crate::{wrap::Wrap, Result};
+use crate::{
+    wrap::{is_skin, SkinMap, Wrap},
+    Result,
+};
 use image::RgbaImage;
 use serde_json::{json, Value};
 
@@ -33,14 +36,7 @@ impl Axis {
             for across in -2..=2 {
                 let [x, y] = self.point(offset + across as f32 * span * 0.14, y);
                 if let Some(p) = photo.get_pixel_checked(x as u32, y as u32) {
-                    let [r, g, b, a] = p.0.map(f32::from);
-                    let warmth = (r - b) / (r + g + b + 32.);
-                    if a >= 128.
-                        && (0.012..0.52).contains(&warmth)
-                        && r + 2. >= g
-                        && g + 14. >= b
-                        && r < g * 2.2 + 16.
-                    {
+                    if is_skin(p) {
                         row += 1;
                     }
                 }
@@ -50,6 +46,38 @@ impl Axis {
             }
         }
         contours >= 6 && matches >= 5
+    }
+
+    fn curvature(self, photo: &RgbaImage, width: f32) -> Option<f32> {
+        // Opposing samples cancel a linear lighting gradient. Use the median across
+        // sections to keep a single tattoo or specular highlight from driving the fit.
+        let mut relief = Vec::new();
+        for row in -3..=3 {
+            let y = row as f32 * width * 0.15;
+            let Some((offset, span)) = self.section(photo, y) else {
+                continue;
+            };
+            let luma = |u: f32| {
+                let [px, py] = self.point(offset + u * span, y);
+                let pixel = photo.get_pixel_checked(px as u32, py as u32)?;
+                if !is_skin(pixel) {
+                    return None;
+                }
+                let [r, g, b, _] = pixel.0.map(f32::from);
+                Some(0.299 * r + 0.587 * g + 0.114 * b)
+            };
+            if let (Some(left), Some(mid), Some(right)) = (luma(-0.4), luma(0.), luma(0.4)) {
+                let falloff = 1. - (left + right) / (2. * mid.max(1.));
+                if (0.025..0.48).contains(&falloff) && (left - right).abs() < mid * 0.45 {
+                    relief.push(falloff);
+                }
+            }
+        }
+        if relief.len() < 4 {
+            return None;
+        }
+        relief.sort_unstable_by(f32::total_cmp);
+        Some((0.55 + relief[relief.len() / 2] * 1.45).min(1.))
     }
 
     fn section(self, photo: &RgbaImage, y: f32) -> Option<(f32, f32)> {
@@ -141,9 +169,10 @@ pub fn estimate(
     let (w, h) = (photo.width() as f32, photo.height() as f32);
     let origin = [(center[0] + 0.5) * w, (center[1] + 0.5) * h];
     let (axis, width, angle) = detect(photo, origin, rotation)
+        .or_else(|| detect(photo, SkinMap::detect(photo, origin)?.seed, rotation))
         .ok_or("No clear contour. Center the design on a well-lit area or use manual controls.")?;
     if wrap.curve == 0. && wrap.taper == 0. && wrap.dome == 0. && wrap.bend == 0. {
-        wrap.curve = 0.82;
+        wrap.curve = axis.curvature(photo, width).unwrap_or(0.82);
     }
     let (sw, sh) = (design.0 as f32, design.1 as f32);
     let fit = (w / sw).min(h / sh);

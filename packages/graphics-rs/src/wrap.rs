@@ -1,4 +1,6 @@
 mod mesh;
+mod skin;
+pub(crate) use skin::{is_skin, SkinMap};
 mod surface;
 use crate::Result;
 use mesh::{Mesh, SHIFT};
@@ -24,6 +26,10 @@ pub struct Wrap {
     pub age: f32,
     #[serde(default, skip_serializing_if = "zero")]
     pub occlusion: f32,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub skin: f32,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub cover: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mesh: Option<[[f32; 2]; 9]>,
 }
@@ -57,6 +63,8 @@ impl Wrap {
             self.texture,
             self.age,
             self.occlusion,
+            self.skin,
+            self.cover,
         ];
         let signed = [self.taper, self.bend, self.joint, self.pivot];
         if unsigned.iter().any(|x| !(0.0..=1.).contains(x))

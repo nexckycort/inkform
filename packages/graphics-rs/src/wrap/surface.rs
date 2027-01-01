@@ -1,4 +1,4 @@
-use super::Wrap;
+use super::{is_skin, SkinMap, Wrap};
 use image::{Rgba, RgbaImage};
 
 pub struct Surface {
@@ -6,6 +6,9 @@ pub struct Surface {
     texture: f32,
     age: f32,
     occlusion: f32,
+    skin: f32,
+    cover: f32,
+    map: Option<SkinMap>,
 }
 
 fn tone(pixel: &Rgba<u8>) -> [f32; 3] {
@@ -17,10 +20,20 @@ fn tone(pixel: &Rgba<u8>) -> [f32; 3] {
 
 impl Wrap {
     pub fn surface(&self, photo: &RgbaImage, x: f32, y: f32) -> Option<Surface> {
-        if self.texture == 0. && self.age == 0. && self.occlusion == 0. {
+        if self.texture == 0.
+            && self.age == 0.
+            && self.occlusion == 0.
+            && self.skin == 0.
+            && self.cover == 0.
+        {
             return None;
         }
         let (w, h) = photo.dimensions();
+        let map = if self.skin > 0. || self.cover > 0. {
+            SkinMap::detect(photo, [(x + 0.5) * w as f32, (y + 0.5) * h as f32])
+        } else {
+            None
+        };
         let x = ((x + 0.5) * w as f32) as i32;
         let y = ((y + 0.5) * h as f32) as i32;
         let r = (w.min(h) as i32 / 100).max(1);
@@ -45,16 +58,42 @@ impl Wrap {
             texture: self.texture,
             age: self.age,
             occlusion: self.occlusion,
+            skin: self.skin,
+            cover: self.cover,
+            map,
         })
     }
 }
 
 impl Surface {
     #[inline]
-    pub fn apply(&self, p: &mut Rgba<u8>, dst: &Rgba<u8>) {
+    pub fn apply_at(&self, p: &mut Rgba<u8>, dst: &Rgba<u8>, x: u32, y: u32) -> Rgba<u8> {
+        let mut substrate = *dst;
         let [light, red, blue] = tone(dst);
         let [base, r, b] = self.center;
         let mut alpha = 1. - self.age * 0.46;
+        if let Some(map) = &self.map {
+            let region = map.classify(x, y);
+            let on_skin = region == 255 && is_skin(dst);
+            let reference = tone(&map.color)[0].max(1.);
+            let old_ink = region != 0 && dst[3] >= 128 && light < reference * 0.78;
+            if !on_skin {
+                let reveal = if old_ink { self.cover } else { 0. };
+                alpha *= 1. - self.skin * (1. - reveal);
+            }
+            if old_ink && self.cover > 0. {
+                let density = 1. - tone(p)[0] / 255.;
+                let contrast = 1. - light / reference;
+                let strength = self.cover * contrast;
+                alpha *= 1. - strength * (1. - density);
+                for i in 0..3 {
+                    let lift = map.color[i].saturating_sub(dst[i]) as f32;
+                    substrate[i] = (dst[i] as f32 + lift * strength * density + 0.5) as u8;
+                }
+            }
+        } else {
+            alpha *= 1. - self.skin;
+        }
         if self.occlusion > 0. {
             let difference = (red - r).abs() + (blue - b).abs();
             let shade = (light - base).abs() / (base + 75.);
@@ -75,5 +114,6 @@ impl Surface {
             }
         }
         p[3] = (p[3] as f32 * alpha + 0.5) as u8;
+        substrate
     }
 }
