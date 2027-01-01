@@ -1,4 +1,11 @@
 export const tools = {
+  Calf: 'Pantorrilla',
+  Torso: 'Torso',
+  Coverage: 'Cobertura',
+  'Design height': 'Alto del diseño',
+  'Skin tone': 'Tono de piel',
+  'Drag to rotate': 'Arrastra para girar',
+  '360° sleeve': 'Manga de 360°',
   'Light ': 'Luz ',
   'Projects & clients': 'Proyectos y clientes',
   'Open project file': 'Abrir archivo de proyecto',

@@ -17,6 +17,7 @@
     "@inkform/i18n": "workspace:*",
     "@inkform/theme": "workspace:*",
     "@react-native-community/slider": "^5.2.3",
+    "@shopify/react-native-skia": "2.14.0",
     "lucide-react-native": "1.90.0",
     "react": "19.3.0",
     "react-native": "0.88.2",
