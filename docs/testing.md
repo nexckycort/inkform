@@ -80,3 +80,14 @@ These are targets for a field trial. Report the sample size and failures next to
 | At least 95% of transfers print to scale on the first attempt | Print 20 or more jobs across 203 and 300 dpi devices. Record the requested and measured lengths, page seams, driver, scaling settings and retries. Agree on acceptable deviation before printing. |
 | Recover every saved project | Interrupt saves at different points. Restore from versions and portable files. Compare layer count, source images, masks, lettering, undo history and a rendered reference. Confirm rejected imports leave the working canvas intact. |
 | At least 8 of 10 artists prefer Inkform | Compare anonymized, randomized results at the same size and resolution using the same printer. Include portraits, fine drawings, joints and full sleeves. Allow ties and record the reason for each choice. |
+
+## Local subject cutout
+
+1. Install the release build with networking disabled. Open the sample, choose Brush → Mask and tap AI cutout without painting. The first use should need no downloads or credentials. Verify that a cutout leaves the layer's transform, lighting and color intact.
+2. Compare the result with Remove background on the same starting layer. Use both a solid background and a complex scene. Compare the edges, hair, highlights and thin ink strokes at full resolution. Color tolerance applies only to the color selection tools.
+3. Paint an area to hide and apply the mask. Run AI cutout. Hidden pixels must remain hidden. Undo once to return to the manually edited mask, then redo. Use Reveal to bring back fine detail, reopen the project and export a transparent PNG.
+4. Hide the selected layer. The cutout action should be disabled. A solid image should leave the previous state untouched and suggest manual alternatives. Check that both the Android release and iOS app include ModelLicense.txt.
+
+The Rust release suite executes the embedded model on the sample artwork, including a preexisting mask with hidden and partially visible pixels. It compares source bytes, mask dimensions and preview dimensions. It also checks that blank and hidden inputs create no files.
+
+The signed Android release was installed over the offline editor on the API 37 emulator. The existing photo, design and text layers reopened. AI cutout produced a mask on the photo, undo disabled Clear mask and redo restored it. A Reveal stroke created a separate history entry. Undoing both edits restored all three original layers. Both APK and AAB contained identical model bytes in the ARM64 and x86_64 engine libraries. The APK had no Internet permission. The unsigned Xcode release job built the iOS app and checked its executable, embedded bundle and license. Physical iOS inference remains untested.

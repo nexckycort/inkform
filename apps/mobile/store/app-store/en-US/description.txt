@@ -1,5 +1,8 @@
 Build a tattoo design from your own illustrations. Start with an image from your photo library, add up to twelve layers, and adjust their position, size, rotation and opacity.
 
+Isolate a subject
+Use AI cutout to make an editable mask on your device. Refine the edges with a brush or remove a plain background by color. Your original image stays intact.
+
 Aim the light
 Choose a layer or the full composition. Drag the sphere to shift highlights and shadows without moving the design. Set the color and intensity of two lights or start with Studio, Split, Neon or Dusk.
 

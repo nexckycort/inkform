@@ -40,3 +40,13 @@ The Android release was sampled on the API 37 x86_64 Medium Phone emulator. All 
 | Flat, Layers with scoped subscriptions | 42 | 23 | 66.9 ms | 93800 |
 
 A separate pair of runs during compilation missed 32 of 39 flat frames and 28 of 41 wrapped frames. Host load and short samples limit interpretation. The scoped controls avoid reacting to unrelated position updates. The measurements do not establish a speedup or sustained 60 Hz. Physical device profiling and touch-to-display latency remain open.
+
+## Local subject cutout
+
+The Rust release engine ran on a Linux x86_64 host with three inference workers. A standalone probe used a zero-filled RGB tensor twice per process. Maximum resident memory was 66,812 KiB at 192 × 192, 84,160 KiB at 224 × 224 and 154,284 KiB at 320 × 320. These figures cover the probe process including inference, excluding the editor and full-resolution input and output buffers. The editor uses 192 × 192 for inference and samples the original layer when refining the edges.
+
+A separate host check compared both brush actions on the same two illustrations and four photographs. It timed each native command once, from opening the source through saving the mask and preview, excluding import. The images ranged from 1400 × 933 to 1400 × 2100. AI cutout took 438–734 ms and color-based removal took 59–117 ms. These are host timings from a small sample. Device latency and peak memory require separate measurements on physical hardware.
+
+On the API 37 Medium Phone emulator, the 420 × 420 three-layer test project used 132,813 KiB PSS before the first AI cutout and 135,121 KiB after it settled. The preceding release used 106,560 KiB before color removal and 103,946 KiB after it settled on the same project. These single samples use different actions across launches. They do not measure peak inference allocations or isolate the model's memory cost.
+
+The signed universal APK grew from 43.3 MiB to 58.6 MiB. Both native libraries embed the model. The uncompressed ARM64 library grew from 2,408,344 to 10,007,504 bytes. The x86_64 library grew from 2,715,400 to 11,182,648 bytes. Store download sizes depend on the device and packaging.
