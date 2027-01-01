@@ -10,7 +10,7 @@ test('public policies identify support, offline processing and sensitive exports
   ]) {
     for (const marker of [
       'hello@evuo.cc',
-      'Coding Labs Dev',
+      '<p>evuo ',
       'Inkform',
       'Bluetooth',
       'PSD',
@@ -31,5 +31,11 @@ test('search engines use the custom domain for the site and sitemap', () => {
   expect(read('astro.config.mjs')).toContain("site: '" + origin + "'")
   expect(read('public/robots.txt')).toContain(
     'Sitemap: ' + origin + '/sitemap-index.xml'
+  )
+})
+
+test('the footer credits evuo', () => {
+  expect(read('src/layouts/Site.astro')).toContain(
+    '<a href="https://evuo.cc">evuo</a>'
   )
 })
