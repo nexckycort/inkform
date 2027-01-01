@@ -58,7 +58,7 @@ jobs:
         if: matrix.platform == 'android'
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Install iOS Rust target
         if: matrix.platform == 'ios'
         run: rustup target add aarch64-apple-ios
