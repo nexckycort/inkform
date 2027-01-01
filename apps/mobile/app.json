@@ -3,7 +3,7 @@
     "name": "Inkform",
     "slug": "inkform",
     "owner": "vornway",
-    "version": "1.0.0",
+    "version": "0.1.0",
     "android": {
       "package": "cc.evuo.inkform"
     },
