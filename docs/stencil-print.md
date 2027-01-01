@@ -4,7 +4,7 @@
 
 1. Select **Style → Stencil** on the flat source artwork. Use **Fine** or **Bold** for general contours. **Portrait** smooths skin detail and weights the red channel, **Animal** retains short strokes, **Flower** emphasizes color boundaries, and **Sculpture** uses broader ridges. **Drawing** thresholds dark marks directly to avoid tracing both sides of an existing line. Choose the subject yourself.
 2. Adjust detail, line weight and shadow dots. Under **Pattern**, choose **Solid**, **Dash** or **Dot**. Spacing follows traced strokes. At junctions and broken lines the pattern can restart. A preview uses a reduced image, so inspect the full output before printing.
-3. Check the edges and mask stray marks. Keep the photo mockup separate from the transfer. Export includes all visible layers.
+3. Check the edges and mask stray marks. Keep the photo mockup separate from the transfer. Use Layer options to mark photos as references. The proof and transfer exclude them.
 
 ## Measure a section
 

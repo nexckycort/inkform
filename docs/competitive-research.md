@@ -32,7 +32,7 @@ These are advertised capabilities. The right column records implementation statu
 | [Inkset](https://play.google.com/store/apps/details?id=io.tezel.inkset) | Local cleanup and weight control | Native smoothing and independent edge sensitivity and weight |
 | [Stencilwright](https://play.google.com/store/apps/details?hl=es&id=com.fernhartlabs.tattoostencilmaker) | Offline A4 and Letter PDFs | Both formats with automatic orientation and tiling |
 | [Stencil IQ](https://play.google.com/store/apps/details?hl=es&id=partners.format.stenciliq) | Multiple conversion treatments | Seven editable profiles plus the legacy stencil |
-| [Stencil Ink](https://apps.apple.com/es/app/stencil-ink/id6755662589) | Live camera placement | Still photos and [single-point motion tracking](live.md) with manual scale and rotation |
+| [Stencil Ink](https://apps.apple.com/es/app/stencil-ink/id6755662589) | Live camera placement | Still photos and [local camera tracking](live.md) with rotation, scale and still sharing |
 | [Trueline](https://apps.apple.com/es/app/plantilla-tatuaje-trueline/id6844987205) | Dotwork and printed line width | Dotwork and approximate millimeter targets rounded to source pixels |
 | [Stenlume](https://play.google.com/store/apps/details?hl=es_MX&id=com.revjelly.stenlume) | Compare three sizes on one page | Three sizes on a [proof sheet](stencil-print.md) |
 | [Inkd AI](https://www.inkdai.com/edit) | Edit selected regions | Local masks, brush correction and extraction |

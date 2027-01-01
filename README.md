@@ -17,11 +17,20 @@ All editing runs on your device. No account, credits or server setup is required
 - **Upscale** shows the target resolution before you confirm. It sharpens the visible composition and enlarges it up to 2×, with a maximum long edge of 4096 pixels. This combines visible layers into one image. Undo restores the original layers. Interpolation cannot recover missing detail.
 
 - Open **Studio → Projects & clients** to save a version, duplicate a design, organize flash, add an appointment or prepare a quote. The [library guide](docs/library.md) covers local approvals and client history.
-- Save or open a portable project with all its source images, masks, editable lettering and undo steps. **Sync folder** lets two devices exchange revisions using a folder that both can access. Each transfer requires a user action. See [project files](docs/portable.md).
+- Save or open a portable project with all its source images, masks, editable lettering and undo steps. **Sync folder** lets two devices exchange revisions using a folder that both can access. You can save a passphrase-encrypted backup or opt in to encrypted revisions after 30 seconds of inactivity for the current canvas session. Restoring a revision is manual. See [project files](docs/portable.md).
 - **Add lettering** places text on a transparent layer. Select that layer and choose **Edit lettering** to change the font or words. See [native output](docs/output.md).
 - **Brush → Mask** hides and reveals pixels on one layer. Choose [AI cutout](docs/local-cutout.md) to isolate a prominent subject locally. For plain backgrounds, use **Remove background**. For a specific object, paint it and choose **Keep object**. Color tolerance applies to the two color-based tools. Check fine lines before exporting.
-- **Brush → Draw** provides pen, pencil and shading tips, with stylus pressure where available. The first correction on a stencil takes a snapshot and keeps the strokes separate. Undo restores the original settings. For separated print passes, prepare the stencil before freezing it.
+- **Brush → Draw** provides pen, pencil and shading tips, with stylus pressure where available. Retouch a stencil on a separate correction layer. The stencil settings remain editable. Brush settings include smoothing, pressure response, stylus-only drawing and shareable presets.
 - In **Layers** or **Wrap**, use two fingers to rotate and resize the active layer. Other tools use two fingers for viewport zoom.
+
+## Organize, preview and share
+
+- **Layers → Layer options** supports multiple selection, group movement, position locks, and seven blend modes. A reference stays visible for tracing but is excluded from artwork exports. Project backups retain reference images.
+- **Separate subject and background** runs the bundled U²-NetP model on the active layer. The resulting two layers share the original source and use complementary masks. This preserves previous masking. Moving the subject reveals a hole in the background. The model cannot reconstruct concealed detail. See the [offline model review](docs/free-ai.md).
+- **Studio → 3D body preview** applies the visible ink to an arm, calf or torso mesh. Drag to rotate it or choose **360° sleeve**. Skia draws the textured geometry. These are generic models without physical measurements.
+- **Studio → Import layered PSD** accepts 8-bit RGB raster documents with up to 12 layers and a 4096 px long edge. PSD export includes hidden artwork and omits references. Effects are rasterized per layer and can look different when recombined. Save a native project for editable adjustments.
+- **History** can replay edits and share MP4 or animated PNG files. The recording uses up to 60 retained history entries through the selected version. It omits files marked as references anywhere in the retained history. Review the result before sharing.
+- **Add lettering** supports local TTF and OTF files, tracking, curvature and warp. Keep the original font for future edits on another device.
 
 ## Prepare an appointment
 
@@ -40,9 +49,9 @@ See the [review findings and feature comparison](docs/competitive-research.md) f
 1. Choose **Wrap → Try on photo** or add a design above an existing photo in Layers. Select the design thumbnail. Drag its center onto the part of the body you want to cover.
 2. Choose **Arm**, **Leg**, **Shoulder**, **Back**, **Sleeve**, **Elbow** or **Knee** as a starting point. **Auto fit** samples the visible layers below the design. It looks for two contrasting edges around the center and estimates position, rotation, scale, taper and bend. Starting from Flat uses the Arm curvature.
 3. Use **Shape** to control how the sides recede, which end narrows, how the centerline bends and how the surface rounds toward the ends. In **Placement**, refine scale, rotation and opacity. The long axis of the wrap follows layer rotation.
-4. Hold the comparison button to see the same placement flat. **Flat** clears only the surface settings. Undo reverses an entire automatic fit in one step. PNG and PDF include the current projection and all visible layers.
+4. Hold the comparison button to see the same placement flat. **Flat** clears only the surface settings. Undo reverses an entire automatic fit in one step. PNG and PDF include the current projection and all visible non-reference layers.
 
-The **Mesh** tab moves nine control points. **Joint** adjusts flex and pivot. **Skin** controls texture, faded ink and suppression of areas that differ from the center sample. This simulates appearance and cannot predict healing. **Live camera** follows one point on a moving camera image. Scale and angle remain manual. See the [camera guide](docs/live.md).
+The **Mesh** tab moves nine control points. **Joint** adjusts flex and pivot. **Skin** controls texture, faded ink and suppression of areas that differ from the center sample. This simulates appearance and cannot predict healing. Use **Auto skin mask** for nearby skin colors, or **Cover-up** to estimate coverage of existing ink. These controls use color and shading cues and can miss skin or include clothing. **Live camera** follows position, rotation and scale near a textured anchor. Share a still from the preview. See the [camera guide](docs/live.md).
 
 Auto fit runs locally on a reduced image. Clear silhouettes work best. Clothing, shadows, other tattoos, a cropped limb or a busy background can confuse the edge detector. For a broad back or shoulder, start with the manual profile. This is a photo simulation. Keep the original flat artwork for stencil printing.
 
