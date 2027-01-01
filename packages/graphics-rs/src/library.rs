@@ -57,6 +57,11 @@ fn details(value: &Value) -> Result<Value> {
         }
         fields[key] = json!(s);
     }
+    for key in ["category", "tags"] {
+        if value.get(key).is_some() {
+            fields[key] = json!(text(value, key)?);
+        }
+    }
     Ok(fields)
 }
 
@@ -263,6 +268,27 @@ mod tests {
             "contact":"","notes":"","placement":"Back","flash":"","appointment":"",
             "currency":"USD","budget":"","quote":"20.25","deposit":"10"}});
         Ok((root, req))
+    }
+
+    #[test]
+    fn flash_fields_round_trip_alongside_legacy_records() -> Result<()> {
+        let (root, mut req) = fixture()?;
+        let old = command(&root, &req)?;
+        req["parent"] = old["item"]["id"].clone();
+        req["details"]["category"] = json!("Flowers");
+        req["details"]["tags"] = json!("rose,blackwork");
+        let saved = command(&root, &req)?;
+        let open = json!({"action":"open","id":saved["item"]["id"]});
+        assert_eq!(command(&root, &open)?["item"]["details"], req["details"]);
+        req["details"]["tags"] = json!("x".repeat(121));
+        assert!(command(&root, &req).is_err());
+        req["details"]["tags"] = json!(42);
+        assert!(command(&root, &req).is_err());
+        let list = command(&root, &json!({"action":"list"}))?;
+        assert_eq!(list["items"].as_array().unwrap().len(), 2);
+        assert_eq!(list["skipped"], 0);
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 
     #[test]

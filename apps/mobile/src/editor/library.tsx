@@ -1,4 +1,6 @@
 import {
+  appointmentFile,
+  matchesFlash,
   clientHistory,
   decodeStudio,
   emptyDetails,
@@ -34,6 +36,7 @@ import {
   ProjectCard,
   styles,
 } from './library-details'
+import { FlashFilters } from './library-flash'
 import { keepCanvas } from './studio-menu'
 
 type Props = {
@@ -77,11 +80,20 @@ function Catalog({
   const { locale } = useLocale()
   const [query, setQuery] = useState('')
   const term = query.trim().toLowerCase()
+  const [filter, setFilter] = useState({ category: '', tag: '' })
   const rows = items.filter(({ details: d }) =>
-    (tab === 'Flash'
-      ? [d.name, d.flash, d.placement]
-      : [d.name, d.flash, d.placement, d.client, d.contact, d.appointment]
-    ).some((v) => v.toLowerCase().includes(term))
+    tab === 'Flash'
+      ? matchesFlash(d, term, filter.category, filter.tag)
+      : [
+          d.name,
+          d.flash,
+          d.category,
+          d.tags,
+          d.placement,
+          d.client,
+          d.contact,
+          d.appointment,
+        ].some((v) => v?.toLowerCase().includes(term))
   )
   return (
     <FlatList
@@ -94,7 +106,7 @@ function Catalog({
             accessibilityLabel='Search projects'
             placeholder={
               tab === 'Flash'
-                ? 'Search projects'
+                ? 'Search designs, collections, categories or tags'
                 : 'Search designs, clients or collections'
             }
             placeholderTextColor={palette.faded}
@@ -102,6 +114,9 @@ function Catalog({
             autoCorrect={false}
             onChangeText={setQuery}
           />
+          {tab === 'Flash' ? (
+            <FlashFilters items={items} filter={filter} set={setFilter} />
+          ) : null}
         </View>
       }
       contentContainerStyle={styles.content}
@@ -110,7 +125,7 @@ function Catalog({
       keyExtractor={(entry) => entry.id}
       ListEmptyComponent={
         <Text style={s.text}>
-          {term
+          {term || filter.category || filter.tag
             ? 'No matches.'
             : tab === 'Appointments'
               ? 'Save a project with a date and time to see it here.'
@@ -137,7 +152,9 @@ function Catalog({
                 {d.name} · v{item.revision}
               </PlainText>
               {tab === 'Flash' ? (
-                <PlainText style={styles.accent}>{d.flash}</PlainText>
+                <PlainText style={styles.accent}>
+                  {[d.flash, d.category, d.tags].filter(Boolean).join(' · ')}
+                </PlainText>
               ) : (
                 <>
                   {d.client ? (
@@ -291,6 +308,22 @@ export function Library({ project, root, load, close }: Props) {
     )
   }
 
+  function exportAppointment(entry: LibraryItem) {
+    void task(async () => {
+      const url = appointmentFile(entry, new Date())
+      const { default: Share } = await import('react-native-share')
+      const filename = 'Inkform-' + entry.id
+      await Share.open({
+        url,
+        filename: Platform.OS === 'ios' ? filename + '.ics' : filename,
+        type: 'text/calendar',
+        useInternalStorage: true,
+        failOnCancel: false,
+        title: t('Export calendar event'),
+      })
+    })
+  }
+
   function approve(id: string, signer: string) {
     void task(async () => {
       const result = await run('library', { action: 'approve', id, signer })
@@ -397,6 +430,18 @@ export function Library({ project, root, load, close }: Props) {
         <Text style={s.small}>
           Opening keeps any unsaved canvas as a recovery copy.
         </Text>
+        {d.appointment ? (
+          <View style={styles.section}>
+            <Button
+              label='Export calendar event'
+              onPress={() => exportAppointment(selected)}
+            />
+            <Text style={s.small}>
+              Share a one-hour Inkform event in local time without client or
+              design details.
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.wrap}>
           <Button
             label='Present to client'

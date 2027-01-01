@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
 import {
+  appointmentFile,
+  flashOptions,
+  matchesFlash,
   clientHistory,
   decodeStudio,
   emptyDetails,
@@ -148,4 +151,76 @@ test('only latest versions appear in the catalog while client history retains pr
   expect(clientHistory(all, details)).toEqual([newer, record])
   expect(clientHistory(all, anonymous.details)).toEqual([anonymous])
   expect(clientHistory(all, emptyDetails)).toEqual([])
+})
+
+test('flash combines exact filters with public search and keeps unlisted designs out', () => {
+  const tagged = projectDetails({
+    ...details,
+    flash: 'Spring',
+    tags: ' rose, ,ROSE, Fine Line ',
+    category: ' Flowers ',
+  })
+  expect(tagged.tags).toBe('rose,Fine Line')
+  const hidden = { ...details, tags: 'secret', category: 'private' }
+  expect(
+    flashOptions([
+      { ...record, details: tagged },
+      { ...record, details: hidden },
+    ])
+  ).toEqual({
+    categories: ['Flowers'],
+    tags: ['Fine Line', 'rose'],
+  })
+  expect(matchesFlash(tagged, 'peon', 'FLOWERS', 'fine line')).toBe(true)
+  expect(matchesFlash(tagged, 'fine', '', '')).toBe(true)
+  expect(matchesFlash(tagged, 'dev', '', '')).toBe(false)
+  expect(matchesFlash(tagged, '', '', 'line')).toBe(false)
+  expect(matchesFlash(tagged, '', 'plants', 'rose')).toBe(false)
+  expect(matchesFlash(hidden, '', '', '')).toBe(false)
+})
+
+test('old library records decode without flash metadata and malformed labels fail', () => {
+  const legacy = { ...details }
+  Reflect.deleteProperty(legacy, 'category')
+  Reflect.deleteProperty(legacy, 'tags')
+  const open = (fields: object = legacy) =>
+    engineDecoders.library({
+      action: 'save',
+      item: { ...record, details: fields },
+    })
+  expect(open().action).toBe('save')
+  expect(() => open({ ...legacy, category: 'x'.repeat(121) })).toThrow()
+  expect(() => open({ ...legacy, tags: [] })).toThrow()
+})
+
+test('calendar file carries only a local time, generic summary and stable version ID', () => {
+  const now = new Date('2027-01-01T04:05:06Z')
+  const event = (appointment: string) =>
+    appointmentFile(
+      {
+        ...record,
+        details: { ...details, appointment, notes: 'private', quote: '999' },
+      },
+      now
+    )
+  const url = event('2028-02-29 23:45')
+  expect(url.startsWith('data:text/calendar;base64,')).toBe(true)
+  const text = atob(url.split(',')[1]!)
+  expect(text.split('\r\n')).toEqual([
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Inkform//Appointments//EN',
+    'BEGIN:VEVENT',
+    'UID:100@inkform.local',
+    'DTSTAMP:20270101T040506Z',
+    'DTSTART:20280229T234500',
+    'DURATION:PT1H',
+    'SUMMARY:Inkform',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ])
+  expect(() => event('')).toThrow()
+  expect(() => event('2027-02-29 15:00')).toThrow()
+  expect(() => event('2027-01-01 15:00\r\nLOCATION:Injected')).toThrow()
 })

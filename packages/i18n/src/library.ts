@@ -1,4 +1,22 @@
 export const library = {
+  Category: 'Categoría',
+  Tags: 'Etiquetas',
+  'Tags separated by commas': 'Etiquetas separadas por comas',
+  'Search designs, collections, categories or tags':
+    'Buscar diseños, colecciones, categorías o etiquetas',
+  'Local time, 24-hour clock. Export to a calendar after saving.':
+    'Hora local en formato de 24 horas. Puedes exportar la cita al calendario después de guardar.',
+  'Add an appointment first.': 'Primero añade una cita.',
+  'Export calendar event': 'Exportar evento de calendario',
+  'Share a one-hour Inkform event in local time without client or design details.':
+    'Comparte un evento de Inkform de una hora en horario local sin datos del cliente ni del diseño.',
+  'Fit design': 'Ajustar diseño',
+  'White background': 'Fondo blanco',
+  'Mirror preview': 'Reflejar vista previa',
+  'Tap a detail to enlarge it. Tap again to fit.':
+    'Toca un detalle para ampliarlo. Vuelve a tocar para ajustar.',
+  'Fit the design and turn off mirroring to approve the saved version.':
+    'Ajusta el diseño y desactiva el reflejo para aprobar la versión guardada.',
   'Changing text clears its mask. Undo restores both.':
     'Al cambiar el texto se borra su máscara. Deshacer restaura ambos.',
   'Could not save access to the selected folder.':
@@ -116,8 +134,6 @@ export const library = {
   'Phone or email': 'Teléfono o correo electrónico',
   'Private notes': 'Notas privadas',
   'Appointment · YYYY-MM-DD HH:mm': 'Cita · AAAA-MM-DD HH:mm',
-  'Local time, 24-hour clock. This stays in Inkform.':
-    'Hora local en formato de 24 horas. La cita solo se guarda en Inkform.',
   Estimate: 'Cotización',
   'Currency code': 'Código de moneda',
   'Client budget': 'Presupuesto del cliente',

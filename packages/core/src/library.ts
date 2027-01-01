@@ -6,13 +6,15 @@ const name = short.check(Schema.isPattern(/\S/))
 const timestamp = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 8640000000000000 })
 )
-const details = Schema.Struct({
+const detailsSchema = Schema.Struct({
   name,
   client: short,
   contact: short,
   placement: short,
   notes: Schema.String.check(Schema.isMaxLength(2000)),
   flash: short,
+  category: Schema.optionalKey(short),
+  tags: Schema.optionalKey(short),
   appointment: short,
   currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
   budget: short,
@@ -24,11 +26,11 @@ const item = Schema.Struct({
   series: id,
   revision: Schema.Int.check(Schema.isGreaterThan(0)),
   created: timestamp,
-  details,
+  details: detailsSchema,
   approval: Schema.NullOr(Schema.Struct({ signer: name, at: timestamp })),
 })
 export type LibraryItem = typeof item.Type
-export type ProjectDetails = typeof details.Type
+export type ProjectDetails = typeof detailsSchema.Type
 
 export const emptyDetails: ProjectDetails = {
   name: '',
@@ -37,6 +39,8 @@ export const emptyDetails: ProjectDetails = {
   placement: '',
   notes: '',
   flash: '',
+  category: '',
+  tags: '',
   appointment: '',
   currency: 'USD',
   budget: '',
@@ -92,7 +96,7 @@ export function projectQuote(value: ProjectDetails) {
   }
 }
 
-const decodeDetails = Schema.decodeUnknownSync(details)
+const decodeDetails = Schema.decodeUnknownSync(detailsSchema)
 export function projectDetails(value: ProjectDetails) {
   const fields = Object.fromEntries(
     Object.entries(value).map(([key, text]) => [key, text.trim()])
@@ -101,7 +105,11 @@ export function projectDetails(value: ProjectDetails) {
   const currency = fields.currency?.toUpperCase() ?? ''
   if (!/^[A-Z]{3}$/.test(currency))
     throw new Error('Use a three-letter currency code such as USD.')
-  const next = decodeDetails({ ...fields, currency })
+  const next = decodeDetails({
+    ...fields,
+    currency,
+    tags: flashTags(fields.tags).join(','),
+  })
   if (next.appointment) {
     const iso = next.appointment.replace(' ', 'T') + ':00.000Z'
     const date = new Date(iso)
@@ -141,4 +149,75 @@ export function latestProjects(items: readonly LibraryItem[]) {
       projects.set(entry.series, entry)
   }
   return Array.from(projects.values()).sort((a, b) => b.created - a.created)
+}
+
+export function flashTags(tags = '') {
+  const labels = new Map<string, string>()
+  for (const part of tags.split(',')) {
+    const tag = part.trim()
+    const key = tag.toLowerCase()
+    if (tag && !labels.has(key)) labels.set(key, tag)
+  }
+  return [...labels.values()]
+}
+
+export function flashOptions(items: readonly LibraryItem[]) {
+  const categories = new Map<string, string>()
+  const tags = new Map<string, string>()
+  for (const { details } of items) {
+    if (!details.flash) continue
+    if (details.category)
+      categories.set(details.category.toLowerCase(), details.category)
+    for (const tag of flashTags(details.tags)) tags.set(tag.toLowerCase(), tag)
+  }
+  return {
+    categories: [...categories.values()].sort(),
+    tags: [...tags.values()].sort(),
+  }
+}
+
+export function matchesFlash(
+  d: ProjectDetails,
+  query: string,
+  category: string,
+  tag: string
+) {
+  return (
+    !!d.flash &&
+    (!category || d.category?.toLowerCase() === category.toLowerCase()) &&
+    (!tag ||
+      flashTags(d.tags).some(
+        (value) => value.toLowerCase() === tag.toLowerCase()
+      )) &&
+    [d.name, d.flash, d.placement, d.category, d.tags].some((value) =>
+      value?.toLowerCase().includes(query.trim().toLowerCase())
+    )
+  )
+}
+
+const encodeCalendar = Schema.encodeSync(Schema.StringFromBase64)
+
+export function appointmentFile(entry: LibraryItem, now: Date) {
+  const { appointment } = projectDetails(entry.details)
+  if (!appointment) throw new Error('Add an appointment first.')
+  const start = appointment.replace(/[-:]/g, '').replace(' ', 'T') + '00'
+  const stamp = now
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}Z$/, 'Z')
+  const calendar = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Inkform//Appointments//EN',
+    'BEGIN:VEVENT',
+    'UID:' + Schema.decodeUnknownSync(id)(entry.id) + '@inkform.local',
+    'DTSTAMP:' + stamp,
+    'DTSTART:' + start,
+    'DURATION:PT1H',
+    'SUMMARY:Inkform',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n')
+  return 'data:text/calendar;base64,' + encodeCalendar(calendar)
 }

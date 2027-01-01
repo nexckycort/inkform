@@ -7,6 +7,7 @@ import { palette } from '@inkform/theme'
 import { useState } from 'react'
 import {
   Image,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -15,6 +16,7 @@ import {
 } from 'react-native'
 import { Button, s } from '../components/ui'
 import { Text, TextInput, Alert, useLocale } from '../locale'
+import { canApprovePreview, previewFocus } from './library-preview'
 
 export const styles = StyleSheet.create({
   content: { gap: 14, paddingBottom: 24 },
@@ -104,7 +106,7 @@ export function DetailsForm({
         <TextInput
           style={s.field}
           accessibilityLabel={label}
-          value={value[key]}
+          value={value[key] ?? ''}
           autoCorrect={false}
           autoCapitalize={key === 'currency' ? 'characters' : 'sentences'}
           keyboardType={numeric ? 'decimal-pad' : 'default'}
@@ -127,6 +129,8 @@ export function DetailsForm({
       <Text style={s.small}>
         Leave the collection blank to keep this design out of Flash.
       </Text>
+      {field('category', 'Category')}
+      {field('tags', 'Tags separated by commas')}
       <Text accessibilityRole='header' style={s.h}>
         Client
       </Text>
@@ -135,7 +139,7 @@ export function DetailsForm({
       {field('notes', 'Private notes')}
       {field('appointment', 'Appointment · YYYY-MM-DD HH:mm')}
       <Text style={s.small}>
-        Local time, 24-hour clock. This stays in Inkform.
+        Local time, 24-hour clock. Export to a calendar after saving.
       </Text>
       <Text accessibilityRole='header' style={s.h}>
         Estimate
@@ -177,20 +181,80 @@ export function Presentation({
   const [signer, setSigner] = useState('')
   const [image, setImage] = useState<'pending' | 'loaded' | 'failed'>('pending')
   const { height } = useWindowDimensions()
+  const [focus, setFocus] = useState<ReturnType<typeof previewFocus> | null>(
+    null
+  )
+  const zoom = focus !== null
+  const [paper, setPaper] = useState(false)
+  const [mirror, setMirror] = useState(false)
+  const [size, setSize] = useState({ width: 0, height: 0 })
   return (
     <ScrollView
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps='handled'
     >
-      <Image
-        accessible
-        accessibilityLabel={d.name}
-        source={{ uri: previewUri(root, item.id) }}
-        resizeMode='contain'
-        style={{ height: Math.max(240, height * 0.52) }}
-        onLoad={() => setImage('loaded')}
-        onError={() => setImage('failed')}
-      />
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={t(zoom ? 'Fit design' : 'Zoom in')}
+        accessibilityHint={t('Tap a detail to enlarge it. Tap again to fit.')}
+        onLayout={({ nativeEvent: { layout } }) => setSize(layout)}
+        onPress={({ nativeEvent: { locationX, locationY } }) => {
+          setFocus(
+            zoom ? null : previewFocus({ x: locationX, y: locationY }, size)
+          )
+        }}
+        style={{
+          height: Math.max(240, height * 0.52),
+          overflow: 'hidden',
+          backgroundColor: paper ? palette.white : palette.stage,
+        }}
+      >
+        <Image
+          pointerEvents='none'
+          accessible={false}
+          source={{ uri: previewUri(root, item.id) }}
+          resizeMode='contain'
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              transform: [
+                { translateX: zoom ? focus.x * size.width : 0 },
+                { translateY: zoom ? focus.y * size.height : 0 },
+                { scale: zoom ? 2 : 1 },
+                { scaleX: mirror ? -1 : 1 },
+              ],
+            },
+          ]}
+          onLoad={() => setImage('loaded')}
+          onError={() => setImage('failed')}
+        />
+      </Pressable>
+      <View style={styles.wrap}>
+        <Button
+          label={zoom ? 'Fit design' : 'Zoom in'}
+          onPress={() => {
+            setFocus(zoom ? null : { x: 0, y: 0 })
+          }}
+        />
+        <Button
+          label='White background'
+          active={paper}
+          onPress={() => setPaper(!paper)}
+        />
+        <Button
+          label='Mirror preview'
+          active={mirror}
+          onPress={() => {
+            setMirror(!mirror)
+            setFocus(null)
+          }}
+        />
+      </View>
+      {zoom || mirror ? (
+        <Text style={s.small}>
+          Fit the design and turn off mirroring to approve the saved version.
+        </Text>
+      ) : null}
       {image === 'failed' ? (
         <Text style={styles.error}>
           Preview unavailable. Save a new version to present it.
@@ -227,7 +291,9 @@ export function Presentation({
             variant='primary'
             label='Approve design'
             style={styles.action}
-            disabled={image !== 'loaded' || !signer.trim()}
+            disabled={
+              !canApprovePreview(image === 'loaded', signer, mirror, focus)
+            }
             onPress={() =>
               Alert.alert(
                 'Approve this version?',
@@ -270,7 +336,9 @@ export function ProjectCard({
         </RawText>
         <Approval item={item} />
         {d.flash ? (
-          <RawText style={styles.accent}>Flash · {d.flash}</RawText>
+          <RawText style={styles.accent}>
+            Flash · {[d.flash, d.category, d.tags].filter(Boolean).join(' · ')}
+          </RawText>
         ) : null}
         {d.placement ? <RawText style={s.text}>{d.placement}</RawText> : null}
         {d.client ? <RawText style={s.text}>{d.client}</RawText> : null}
