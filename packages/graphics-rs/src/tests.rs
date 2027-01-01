@@ -195,3 +195,41 @@ fn global_lighting_cache_tracks_local_edits() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn opposite_lights_swap_highlights_and_shadows_without_moving_edges() -> Result<()> {
+    let dir = std::env::temp_dir().join(id());
+    fs::create_dir_all(&dir)?;
+    let src = RgbaImage::from_fn(100, 100, |x, y| {
+        if (9..89).contains(&x) && (15..78).contains(&y) {
+            Rgba([128, 128, 128, 255])
+        } else {
+            Rgba([0; 4])
+        }
+    });
+    let mut state = scene(&store(&dir, &src)?, 100, 100);
+    for target in ["/lights", "/layers/0/lights"] {
+        state["lights"] = json!([]);
+        let mut render = |x: i32| -> Result<RgbaImage> {
+            let lights = json!([{"x":x,"y":0,"power":0.9,"color":[1,1,1]}]);
+            if target == "/lights" {
+                state["lights"] = lights;
+            } else {
+                state["layers"][0]["lights"] = lights;
+            }
+            let scene: Scene = serde_json::from_value(state.clone())?;
+            scene.render(&dir, 100, 100, false)
+        };
+        let left = render(-1)?;
+        let right = render(1)?;
+        assert!(left[(20, 45)][0] > 128 && left[(80, 45)][0] < 128);
+        assert!(right[(20, 45)][0] < 128 && right[(80, 45)][0] > 128);
+        for (x, y, p) in src.enumerate_pixels() {
+            for out in [&left, &right] {
+                assert_eq!(p[3] == 0, out[(x, y)] == Rgba([255; 4]));
+            }
+        }
+    }
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

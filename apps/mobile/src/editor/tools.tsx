@@ -1,4 +1,5 @@
 import {
+  aimLight,
   colors,
   defaultLights,
   editLayer,
@@ -107,7 +108,15 @@ export function Toolbar({
     </View>
   )
 }
+type LightControls = Edits &
+  Target & {
+    all: () => void
+    index: number
+    select: (index: number) => void
+  }
 export function Lighting({
+  index,
+  select,
   base,
   draft,
   preview,
@@ -115,9 +124,8 @@ export function Lighting({
   finish,
   all,
   ...target
-}: Edits & Target & { all: () => void }) {
+}: LightControls) {
   const scene = useDraft(draft) ?? base
-  const [index, select] = useState(0)
   const layer = scene.layers[target.selected]
   const lights = layer?.lights ?? scene.lights
   const light = lights[index]!
@@ -271,44 +279,73 @@ export function Lighting({
     </View>
   )
 }
-export function Angle({ base, draft, preview, apply, finish }: Edits) {
+const directions = [
+  ['Top', 0, -1],
+  ['Bottom', 0, 1],
+  ['Left', -1, 0],
+  ['Right', 1, 0],
+] as const
+
+export function Angle({
+  base,
+  draft,
+  preview,
+  apply,
+  finish,
+  all,
+  index,
+  select,
+  ...target
+}: LightControls) {
   const scene = useDraft(draft) ?? base
-  const select = (angle: number[]) => apply({ ...scene, angle }, 'Perspective')
+  const layer = scene.layers[target.selected]
+  const lights = layer?.lights ?? scene.lights
+  const aim = (x: number, y: number) =>
+    aimLight(base, target.selected, index, x, y)
+  const title =
+    'Light angle · ' + (layer ? 'Layer ' + (target.selected + 1) : 'All')
   return (
     <View style={s.panel}>
-      <Title text='Perspective' reset={() => select([0, 0])} />
-      <View style={[s.row, { gap: 20 }]}>
-        <Orb
-          angle
-          size={120}
-          light={{
-            ...scene.lights[0]!,
-            x: scene.angle[0]!,
-            y: scene.angle[1]!,
-          }}
-          move={(x, y) => preview({ ...scene, angle: [x, y] })}
-          end={finish}
-        />
-        <View style={[s.fill, { gap: 8 }]}>
-          {['Top', 'Bottom', 'Left', 'Right'].map((label, i) => (
-            <Button
-              key={label}
-              style={{ minHeight: 26 }}
-              label={label}
-              onPress={() =>
-                select(
-                  [
-                    [0, -0.65],
-                    [0, 0.65],
-                    [-0.65, 0],
-                    [0.65, 0],
-                  ][i]!
-                )
-              }
+      <Title text={title} reset={() => apply(aim(0, 0), 'Front light')} />
+      <Targets {...target} scene={base} all={all} />
+      {layer && !layer.visible ? (
+        <Text style={s.small}>
+          Show the layer in Layers to edit its lighting.
+        </Text>
+      ) : (
+        <>
+          <View style={s.row}>
+            {lights.map((_, i) => (
+              <Button
+                key={i}
+                label={'Light ' + (i + 1)}
+                active={index === i}
+                style={s.fill}
+                onPress={() => select(i)}
+              />
+            ))}
+          </View>
+          <View style={[s.row, { gap: 20 }]}>
+            <Orb
+              angle
+              size={120}
+              light={lights[index]!}
+              move={(x, y) => preview(aim(x, y))}
+              end={finish}
             />
-          ))}
-        </View>
-      </View>
+            <View style={[s.fill, { gap: 7 }]}>
+              {directions.map(([label, x, y]) => (
+                <Button
+                  key={label}
+                  style={{ minHeight: 27 }}
+                  label={label}
+                  onPress={() => apply(aim(x, y), title + ' · ' + label)}
+                />
+              ))}
+            </View>
+          </View>
+        </>
+      )}
     </View>
   )
 }

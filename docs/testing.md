@@ -18,7 +18,7 @@ Bun covers project validation, history, draft subscriptions, dependency cycles o
 1. Import a background from the gallery. Add two transparent PNGs through Layers. Check that the original still shows through both cutouts.
 2. Move and resize each layer separately. Toggle visibility and change the stacking order. Check that undo and redo restore the composition.
 3. Move one light, choose a second color and adjust intensity. Confirm that each completed drag adds one history entry. Hold the comparison control to check the original.
-4. Apply perspective and stencil effects. Reopen the app and inspect history.
+4. In Angle, swap Left and Right and drag the sphere and canvas. Check that highlights and shadows change sides while the artwork stays fixed. Repeat on a single layer, then apply a stencil. Reopen the app and inspect history.
 5. Split by tone. Paint a selection, restore part of it, extract a layer and move it. Verify that pixels outside the selection are preserved.
 6. Export the composition. Confirm the share sheet appears and cancel without sending. Save a local copy to check its dimensions when available.
 7. Check gallery cancellation. For the optional gateway use a private test account and explicit generation.

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
   commit,
+  aimLight,
   decodeStudio,
   editLayer,
   neutralGrade,
@@ -92,4 +93,27 @@ test('layer adjustments survive saving and undo without affecting siblings', () 
     Object.assign(broken.entries[3].scene.layers[1].grade, bad)
     expect(() => decodeStudio(broken)).toThrow()
   }
+})
+
+test('aiming a light preserves framing, the other lamp and all other targets', () => {
+  const base = sample().entries[0]!.scene
+  const next = aimLight(base, 0, 1, 3, 4)
+  expect(next.layers[0]!.lights[1]).toMatchObject({
+    x: 0.6,
+    y: 0.8,
+    power: 0.8,
+  })
+  expect(next.layers[0]!.lights[0]).toBe(base.layers[0]!.lights[0])
+  expect(next.lights).toBe(base.lights)
+  expect(next.angle).toBe(base.angle)
+  expect({ ...next.layers[0], lights: base.layers[0]!.lights }).toEqual(
+    base.layers[0]!
+  )
+  const global = aimLight(next, -1, 0, -1, 0)
+  expect(global.layers).toBe(next.layers)
+  expect(global.lights[0]!.x).toBe(-1)
+  expect(
+    aimLight(editLayer(base, 0, { visible: false }), 0, 0, 1, 0).layers[0]!
+      .lights
+  ).toBe(base.layers[0]!.lights)
 })

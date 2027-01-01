@@ -1,6 +1,6 @@
 # Inkform
 
-Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve images in one design, position the layers independently, and preview lighting, contrast, perspective and stencil effects. React Native handles the interface. A shared Rust engine composites the canvas on a worker thread.
+Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve images in one design, position the layers independently, and preview lighting, contrast, shadows and stencil effects. React Native handles the interface. A shared Rust engine composites the canvas on a worker thread.
 
 ## Combine your own images
 
@@ -12,7 +12,7 @@ Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve imag
 
 **Split** separates the visible composition by tone into ink, shadows and color. Use the brush to isolate or erase a manually painted region. Both operations merge visible layers first. History retains the previous editable composition.
 
-The local lighting effect estimates relief from luminance. Perspective transforms a 2D plane. Semantic segmentation and reconstruction of hidden surfaces are outside the current feature set.
+The local lighting effect estimates relief from luminance. The Angle tool moves the selected light and its shadows while keeping the artwork fixed. Drag the sphere or canvas, or choose Top, Bottom, Left or Right. The reset button centers the light. Older projects retain their saved perspective. Semantic segmentation and reconstruction of hidden surfaces are outside the current feature set.
 
 ## Light and color
 

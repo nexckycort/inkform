@@ -1,4 +1,5 @@
 import {
+  aimLight,
   clamp,
   commit,
   flatten,
@@ -62,6 +63,7 @@ export default function Editor({
   const [busy, setBusy] = useState('')
   const [history, showHistory] = useState(false)
   const [selected, setSelected] = useState(0)
+  const [lamp, setLamp] = useState(0)
   const [globalLight, setGlobalLight] = useState(true)
   function select(next: number) {
     setSelected(next)
@@ -103,7 +105,8 @@ export default function Editor({
           tool === 'layers'
             ? 'Move layer'
             : tool === 'angle'
-              ? 'Perspective'
+              ? 'Light angle · ' +
+                (globalLight ? 'All' : 'Layer ' + (index + 1))
               : tool === 'color'
                 ? 'Layer color'
                 : globalLight
@@ -204,16 +207,19 @@ export default function Editor({
       })
     })
   }
+  const target = globalLight ? -1 : index
+  const light = (base.layers[target]?.lights ?? base.lights)[lamp]!
+  const controls = {
+    ...edits,
+    root,
+    selected: target,
+    selectLayer: select,
+    all: () => setGlobalLight(true),
+    index: lamp,
+    select: setLamp,
+  }
   const panels = {
-    light: (
-      <Lighting
-        {...edits}
-        root={root}
-        selected={globalLight ? -1 : index}
-        selectLayer={select}
-        all={() => setGlobalLight(true)}
-      />
-    ),
+    light: <Lighting {...controls} />,
     color: (
       <ColorPanel
         {...edits}
@@ -222,7 +228,7 @@ export default function Editor({
         selectLayer={select}
       />
     ),
-    angle: <Angle {...edits} />,
+    angle: <Angle {...controls} />,
     style: <Looks {...edits} />,
     layers: (
       <Layers
@@ -313,13 +319,7 @@ export default function Editor({
                       y: clamp(active.y + y, -1, 1),
                     }),
                   }
-                : {
-                    ...base,
-                    angle: [
-                      clamp(base.angle[0]! + x * 2, -1, 1),
-                      clamp(base.angle[1]! + y * 2, -1, 1),
-                    ],
-                  }
+                : aimLight(base, target, lamp, light.x + x * 2, light.y + y * 2)
             )
           }
           finish={edits.finish}

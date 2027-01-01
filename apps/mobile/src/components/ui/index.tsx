@@ -264,7 +264,7 @@ export function Orb({
       .join('')
   return (
     <View
-      accessibilityLabel={angle ? 'Camera direction' : 'Light direction'}
+      accessibilityLabel={angle ? 'Light angle' : 'Light direction'}
       style={{ width: size, height: size }}
       onStartShouldSetResponder={() => true}
       onResponderGrant={set}
@@ -307,6 +307,7 @@ export function Orb({
           <Circle cx='60' cy='60' r='47' fill='url(#sphere)' />
         ) : (
           <>
+            <Circle cx='60' cy='60' r='47' fill='url(#sphere)' opacity={0.64} />
             {[15, 30, 47].map((r) => (
               <React.Fragment key={r}>
                 <Ellipse

@@ -116,3 +116,23 @@ export {
   decodeStudio,
   PROJECT_VERSION,
 } from './project-file.ts'
+
+export function aimLight(
+  base: Scene,
+  target: number,
+  index: number,
+  x: number,
+  y: number
+): Scene {
+  const selected = base.layers[target]
+  const lamps = selected?.lights ?? base.lights
+  const lamp = lamps[index]
+  if (!lamp || (target !== -1 && !selected?.visible)) return base
+  const radius = Math.max(1, Math.hypot(x, y))
+  const lights = replace(lamps, index, {
+    x: x / radius,
+    y: y / radius,
+    power: lamp.power || 0.8,
+  })
+  return selected ? editLayer(base, target, { lights }) : { ...base, lights }
+}
