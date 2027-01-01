@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react-native'
 import RotateCcw from 'lucide-react-native/icons/rotate-ccw'
 import React from 'react'
 import {
+  Image,
   View,
   Text,
   StyleSheet,
@@ -18,7 +19,6 @@ import Svg, {
   RadialGradient,
   Stop,
   Circle,
-  Path,
   Ellipse,
   Line,
 } from 'react-native-svg'
@@ -240,12 +240,10 @@ export function Range({
 export function Logo() {
   return (
     <View style={[s.row, { gap: 6 }]}>
-      <Svg width={27} height={29} viewBox='0 0 28 30'>
-        <Path
-          fill={mint}
-          d='M0 20 9 2h6L5 22zm7 4L18 2h7L12 28H6zm9 4L27 6v12l-5 10z'
-        />
-      </Svg>
+      <Image
+        source={require('../../../assets/emblem.png')}
+        style={{ width: 34, height: 34, borderRadius: 10 }}
+      />
       <Text
         style={{
           color: palette.white,

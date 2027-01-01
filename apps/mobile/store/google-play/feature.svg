@@ -22,7 +22,7 @@
     <use xlink:href="#lines"/><use xlink:href="#lines" y="56"/>
     <use xlink:href="#lines" y="112"/>
   </g>
-  <path fill="#64efd1" transform="translate(74 150) scale(3.1)" d="M0 20 9 2h6L5 22zm7 4L18 2h7L12 28H6zm9 4L27 6v12l-5 10z"/>
+  <image x="57" y="125" width="118" height="118" xlink:href="emblem.png"/>
   <g font-family="Noto Sans" fill="#fafafa">
     <text x="176" y="228" font-size="92" font-weight="bold" letter-spacing="-5">Inkform</text>
     <text x="78" y="304" font-size="34">Tattoo design and stencils</text>

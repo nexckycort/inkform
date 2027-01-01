@@ -32,7 +32,7 @@ English metadata lives under `apps/mobile/store`. Keep Play release notes under 
 
 ```sh
 mkdir -p dist/store
-rsvg-convert -w 512 -h 512 apps/mobile/assets/mark.svg -o dist/store/icon.png
+cp apps/mobile/store/google-play/icon.png dist/store/icon.png
 rsvg-convert apps/mobile/store/google-play/feature.svg -o dist/store/feature.png
 ```
 
