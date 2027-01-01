@@ -63,19 +63,6 @@ internal class InkDocuments(private val context: ReactApplicationContext) :
     }
 
     init {
-        documents.execute {
-            val prefs = context.getSharedPreferences("InkSync", android.content.Context.MODE_PRIVATE)
-            val folder = prefs.getString("folder", null) ?: return@execute
-            val owned = prefs.getInt("owned", 0)
-            if (owned != 0) {
-                try {
-                    context.contentResolver.releasePersistableUriPermission(Uri.parse(folder), owned)
-                } catch (_: SecurityException) {
-                    // The user or provider already revoked the folder grant.
-                }
-            }
-            prefs.edit().clear().apply()
-        }
         context.addActivityEventListener(results)
         context.addLifecycleEventListener(this)
     }

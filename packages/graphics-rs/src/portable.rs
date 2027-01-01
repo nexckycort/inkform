@@ -104,9 +104,6 @@ fn open(path: &Path) -> Result<fs::File> {
 fn read(input: &mut impl Read) -> Result<Value> {
     let mut magic = [0; 8];
     input.read_exact(&mut magic)?;
-    if &magic == b"age-encr" {
-        return Err("Encrypted files are no longer supported. Export a project file from an earlier version.".into());
-    }
     if &magic != MAGIC {
         return Err("Invalid Inkform file".into());
     }
@@ -165,9 +162,6 @@ fn restore(root: &Path, mut data: Value, input: &mut impl Read) -> Result<Value>
 }
 
 pub fn command(root: &Path, req: &Value) -> Result<Value> {
-    if req.get("passphrase").is_some() {
-        return Err("Encrypted project operations are no longer supported.".into());
-    }
     let path = root.join("incoming.inkform");
     match req["op"].as_str() {
         Some("pack") => save(root, &req["data"]),
@@ -245,22 +239,16 @@ mod tests {
     }
 
     #[test]
-    fn legacy_encryption_requests_never_write_plaintext() -> Result<()> {
+    fn unknown_project_format_is_rejected_without_modifying_the_file() -> Result<()> {
         let root = std::env::temp_dir().join(id());
         fs::create_dir_all(&root)?;
-        let req = json!({"op":"pack","passphrase":"old client request"});
-        assert!(command(&root, &req)
-            .unwrap_err()
-            .to_string()
-            .contains("Encrypted"));
-        assert_eq!(fs::read_dir(&root)?.count(), 0);
         let path = root.join("incoming.inkform");
-        let bytes = b"age-encryption.org/v1";
+        let bytes = b"UNKNOWN1";
         fs::write(&path, bytes)?;
         assert!(command(&root, &json!({"op":"inspect"}))
             .unwrap_err()
             .to_string()
-            .contains("Encrypted"));
+            .contains("Invalid Inkform file"));
         assert_eq!(fs::read(path)?, bytes);
         fs::remove_dir_all(root)?;
         Ok(())

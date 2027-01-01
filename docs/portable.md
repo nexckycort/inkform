@@ -4,10 +4,6 @@
 
 To transfer a project, send the file using a trusted channel and choose **Studio → Open project file** on the receiving device. Changes stay local until you explicitly export another file.
 
-## Older encrypted files
-
-Before updating, open encrypted files with the original passphrase in an earlier version of Inkform and save each as a project file in a private location. The new version cannot open encrypted archives. It does not modify or delete files previously saved in external folders.
-
 ## Format and limits
 
 Project files begin with the eight bytes `INKFORM1`, followed by a little-endian unsigned 32-bit byte length and the UTF-8 project JSON. Unique source PNGs follow in lexicographic order of their project file names. Each PNG is preceded by its unsigned 32-bit little-endian length. The app validates the JSON before unpacking. It re-encodes images under generated names, with a 4096-pixel long-edge limit and regenerated previews. Existing source files remain untouched.

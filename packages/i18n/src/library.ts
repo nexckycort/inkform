@@ -20,8 +20,6 @@ export const library = {
   'Changing text clears its mask. Undo restores both.':
     'Al cambiar el texto se borra su máscara. Deshacer restaura ambos.',
   'Project images too large': 'El proyecto contiene demasiados píxeles.',
-  'Encrypted files are no longer supported. Export a project file from an earlier version.':
-    'Ya no se admiten archivos cifrados. Exporta el proyecto desde una versión anterior.',
   'Invalid Inkform file': 'Archivo de Inkform no válido',
   'Project exceeds 256 MiB': 'El proyecto supera los 256 MiB',
 
