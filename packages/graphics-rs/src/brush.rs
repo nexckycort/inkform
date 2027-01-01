@@ -1,5 +1,7 @@
 #[path = "brush/regions.rs"]
 mod regions;
+#[path = "brush/subject.rs"]
+mod subject;
 #[cfg(test)]
 #[path = "brush/tests.rs"]
 mod tests;
@@ -269,6 +271,9 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
                 changed |= next != *pixel;
                 *pixel = next;
             }
+        }
+        "subject" => {
+            changed = subject::isolate(&path, &mut mask)?;
         }
         "keep" | "background" => {
             let tolerance = req["tolerance"]

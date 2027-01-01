@@ -132,7 +132,7 @@ android.sourceSets.main.assets.srcDir("../../assets")
 def rustAbis = providers.gradleProperty("reactNativeArchitectures").get().split(",")
 def buildRust = tasks.register("buildInkform", Exec) {
     workingDir rootProject.file("../../..")
-    inputs.files(fileTree("../../../../packages/graphics-rs/src"), "../../../../packages/graphics-rs/Cargo.toml", "../../../../packages/graphics-rs/Cargo.lock", "../../../../scripts/android-rust.sh")
+    inputs.files(fileTree("../../../../packages/graphics-rs/src"), fileTree("../../../../packages/graphics-rs/models"), "../../../../packages/graphics-rs/Cargo.toml", "../../../../packages/graphics-rs/Cargo.lock", "../../../../scripts/android-rust.sh")
     inputs.property("abis", rustAbis.join(","))
     outputs.dir(layout.buildDirectory.dir("generated/rust"))
     environment "ANDROID_NDK_HOME", new File(android.sdkDirectory, "ndk/${rootProject.ext.ndkVersion}")

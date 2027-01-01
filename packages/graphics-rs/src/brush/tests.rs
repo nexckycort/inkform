@@ -227,3 +227,49 @@ fn unchanged_and_mismatched_masks_leave_existing_files_untouched() -> Result<()>
     fs::remove_dir_all(root)?;
     Ok(())
 }
+
+#[test]
+fn subject_cutout_uses_the_bundled_model_and_preserves_a_manual_mask() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let source = Path::new("../../apps/mobile/assets/aurora.png");
+    fs::copy(source, root.join("aurora.png"))?;
+    let mut base = scene("aurora.png");
+    let mut prior = GrayImage::from_pixel(1024, 1536, Luma([255]));
+    prior[(512, 768)] = Luma([0]);
+    prior[(516, 768)] = Luma([104]);
+    let original_mask = save_mask(&root, &prior)?;
+    base.layers[0].mask = Some(original_mask.clone());
+    let req = json!({"action":"subject","index":0,"strokes":[]});
+    let output = command(&root, &base, &req)?;
+    let path = root.join(output["file"].as_str().unwrap());
+    let result = image::open(&path)?.into_luma8();
+    assert_eq!(result.dimensions(), prior.dimensions());
+    assert_eq!(
+        image::image_dimensions(path.with_extension("preview.png"))?,
+        (720, 1080)
+    );
+    assert_eq!(result[(512, 768)][0], 0);
+    assert_eq!(result[(516, 768)][0], 104);
+    assert!(result[(520, 768)][0] > 240);
+    assert!(result[(5, 5)][0] < 15);
+    assert_eq!(fs::read(source)?, fs::read(root.join("aurora.png"))?);
+    assert_eq!(prior, image::open(root.join(original_mask))?.into_luma8());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn local_cutout_rejects_blank_and_hidden_layers_without_saving() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let blank = RgbaImage::from_pixel(19, 11, Rgba([100, 100, 100, 255]));
+    let mut base = scene(&store(&root, &blank)?);
+    let req = json!({"action":"subject","index":0,"strokes":[]});
+    assert!(command(&root, &base, &req).is_err());
+    base.layers[0].visible = false;
+    assert!(command(&root, &base, &req).is_err());
+    assert_eq!(fs::read_dir(&root)?.count(), 1);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

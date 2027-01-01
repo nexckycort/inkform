@@ -34,7 +34,14 @@ export const tools = {
   'Paint to hide, or mark an object to keep its connected colors.':
     'Pinta para ocultar o marca un objeto para conservar sus colores contiguos.',
   'Ink {color}': 'Tinta {color}',
-  Tolerance: 'Tolerancia',
+  'Color tolerance': 'Tolerancia de color',
+  'AI cutout': 'Recorte IA',
+  'Finding the subject on this device…':
+    'Buscando el sujeto en este dispositivo…',
+  'No clear subject. Try removing the background by color or use the brush.':
+    'No se distingue el sujeto. Prueba Quitar fondo o usa el pincel.',
+  'Local cutout unavailable. Use the brush or remove the background by color.':
+    'Recorte local no disponible. Usa el pincel o prueba Quitar fondo.',
   'Remove a layer to add a drawing.': 'Elimina una capa para añadir un dibujo.',
   Pen: 'Pluma',
   Pencil: 'Lápiz',

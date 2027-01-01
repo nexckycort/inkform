@@ -36,3 +36,4 @@ jobs:
           app="$RUNNER_TEMP/Inkform/Build/Products/Release-iphoneos/Inkform.app"
           test -s "$app/Inkform"
           test -s "$app/main.jsbundle"
+          test -s "$app/ModelLicense.txt"

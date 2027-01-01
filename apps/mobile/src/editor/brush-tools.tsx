@@ -10,6 +10,7 @@ import {
 import { palette } from '@inkform/theme'
 import Eraser from 'lucide-react-native/icons/eraser'
 import Paintbrush from 'lucide-react-native/icons/paintbrush'
+import Scan from 'lucide-react-native/icons/scan'
 import Scissors from 'lucide-react-native/icons/scissors'
 import Undo2 from 'lucide-react-native/icons/undo-2'
 import { useRef } from 'react'
@@ -52,6 +53,7 @@ type Props = {
 }
 
 const titles = {
+  subject: 'AI cutout',
   background: 'Remove background',
   keep: 'Keep object',
   mask: 'Apply mask',
@@ -91,29 +93,32 @@ export function BrushTools({
     function runBrush() {
       if (saving.current) return
       saving.current = true
-      void task(title, async () => {
-        const target = retouch
-          ? scene(await run('snapshot', { scene: base }))
-          : base
-        const { file } = await run('brush', {
-          action,
-          index,
-          strokes,
-          color,
-          tip,
-          tolerance,
-          scene: target,
-        })
-        if (action === 'paint') {
-          apply(
-            { ...target, layers: [...target.layers, layer(file, 'Drawing')] },
-            title
-          )
-          select(target.layers.length)
-        } else {
-          apply(editLayer(base, index, { mask: file }), title)
+      void task(
+        action === 'subject' ? 'Finding the subject on this device…' : title,
+        async () => {
+          const target = retouch
+            ? scene(await run('snapshot', { scene: base }))
+            : base
+          const { file } = await run('brush', {
+            action,
+            index,
+            strokes,
+            color,
+            tip,
+            tolerance,
+            scene: target,
+          })
+          if (action === 'paint') {
+            apply(
+              { ...target, layers: [...target.layers, layer(file, 'Drawing')] },
+              title
+            )
+            select(target.layers.length)
+          } else {
+            apply(editLayer(base, index, { mask: file }), title)
+          }
         }
-      }).finally(() => {
+      ).finally(() => {
         saving.current = false
       })
     }
@@ -195,7 +200,7 @@ export function BrushTools({
       {mask && (
         <>
           <Range
-            label='Tolerance'
+            label='Color tolerance'
             value={tolerance}
             update={(v) => change({ tolerance: v })}
             end={(v) => change({ tolerance: v })}
@@ -230,6 +235,12 @@ export function BrushTools({
               <>
                 <Button
                   variant='primary'
+                  icon={Scan}
+                  label='AI cutout'
+                  disabled={!selected.visible}
+                  onPress={() => save('subject')}
+                />
+                <Button
                   label='Remove background'
                   disabled={!selected.visible}
                   onPress={() => save('background')}
