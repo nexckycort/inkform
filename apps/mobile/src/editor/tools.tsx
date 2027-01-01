@@ -56,20 +56,24 @@ export const tools = [
 ] as const
 export type Tool = (typeof tools)[number]['id']
 export function Toolbar({
+  vertical,
   tool,
   choose,
 }: {
+  vertical: boolean
   tool: Tool
   choose: (next: Tool) => void
 }) {
   return (
     <View
       style={[
-        s.spread,
+        vertical
+          ? { width: 84, justifyContent: 'center', gap: 6, borderLeftWidth: 1 }
+          : s.spread,
         {
           paddingHorizontal: 6,
           paddingVertical: 7,
-          borderTopWidth: 1,
+          borderTopWidth: vertical ? 0 : 1,
           borderColor: palette.line,
         },
       ]}
@@ -87,8 +91,10 @@ export function Toolbar({
             onPress={() => choose(id)}
             style={[
               s.center,
-              s.fill,
-              { gap: 5, height: 55, borderRadius: 14 },
+              vertical
+                ? { height: 68, flexShrink: 1, minHeight: 44 }
+                : [s.fill, { height: 55 }],
+              { gap: 5, borderRadius: 14 },
               active && { backgroundColor: palette.active },
             ]}
           >

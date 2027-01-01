@@ -94,6 +94,7 @@ export default function Editor({
   const preview = draft.update
   const { width, height } = useWindowDimensions()
   const landscape = width > height
+  const tablet = Math.min(width, height) >= 600
   const base = project.entries[project.index]!.scene
   const index = Math.min(selected, base.layers.length - 1)
   const active = base.layers[index]!
@@ -364,6 +365,17 @@ export default function Editor({
       />
     ),
   }
+  const toolbar = (
+    <Toolbar
+      vertical={tablet}
+      tool={tool}
+      choose={(next) => {
+        preview()
+        if (next === 'color') setGlobalLight(false)
+        choose(next)
+      }}
+    />
+  )
   return (
     <>
       <View
@@ -414,38 +426,44 @@ export default function Editor({
           />
         </View>
       </View>
-      <View style={[s.fill, { flexDirection: landscape ? 'row' : 'column' }]}>
-        <Stage
-          key={original.layers[0]!.file + '-' + base.width + '-' + base.height}
-          scene={base}
-          original={original}
-          draft={draft}
-          tool={tool}
-          selected={index}
-          {...brush}
-          setStrokes={(strokes) => paint((p) => ({ ...p, strokes }))}
-          move={(x, y) =>
-            preview(
-              tool === 'layers' || tool === 'wrap'
-                ? moveGroup(base, index, x, y)
-                : aimLight(base, target, lamp, light.x + x * 2, light.y + y * 2)
-            )
-          }
-          finish={edits.finish}
-        />
-        <View
-          style={landscape ? { width: Math.min(400, width * 0.52) } : undefined}
-        >
-          {landscape ? <ScrollView>{panels[tool]}</ScrollView> : panels[tool]}
-          <Toolbar
+      <View style={[s.fill, { flexDirection: 'row' }]}>
+        <View style={[s.fill, { flexDirection: landscape ? 'row' : 'column' }]}>
+          <Stage
+            key={
+              original.layers[0]!.file + '-' + base.width + '-' + base.height
+            }
+            scene={base}
+            original={original}
+            draft={draft}
             tool={tool}
-            choose={(next) => {
-              preview()
-              if (next === 'color') setGlobalLight(false)
-              choose(next)
-            }}
+            selected={index}
+            {...brush}
+            setStrokes={(strokes) => paint((p) => ({ ...p, strokes }))}
+            move={(x, y) =>
+              preview(
+                tool === 'layers' || tool === 'wrap'
+                  ? moveGroup(base, index, x, y)
+                  : aimLight(
+                      base,
+                      target,
+                      lamp,
+                      light.x + x * 2,
+                      light.y + y * 2
+                    )
+              )
+            }
+            finish={edits.finish}
           />
+          <View
+            style={
+              landscape ? { width: Math.min(400, width * 0.52) } : undefined
+            }
+          >
+            {landscape ? <ScrollView>{panels[tool]}</ScrollView> : panels[tool]}
+            {!tablet && toolbar}
+          </View>
         </View>
+        {tablet && toolbar}
       </View>
       <Modal
         visible={history}
