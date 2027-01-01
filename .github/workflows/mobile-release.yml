@@ -19,6 +19,15 @@ concurrency:
   group: mobile-release
   cancel-in-progress: false
 jobs:
+  verify-play:
+    if: inputs.platform != 'ios' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/play-upload.yml
+    with:
+      version: check
+      verify-only: true
   build:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/mobile/v')
     strategy:
@@ -45,13 +54,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
-        if: matrix.platform == 'android'
       - name: Install Android and Rust targets
         if: matrix.platform == 'android'
         run: |
           rustup target add aarch64-linux-android x86_64-linux-android
-          sdkmanager 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;37.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
       - name: Install iOS Rust target
         if: matrix.platform == 'ios'
         run: rustup target add aarch64-apple-ios

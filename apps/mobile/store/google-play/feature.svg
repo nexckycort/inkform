@@ -1,0 +1,30 @@
+<svg width="1024" height="500" viewBox="0 0 1024 500" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <radialGradient id="halo" cx=".42" cy=".34" r=".63">
+      <stop stop-color="#edfff8"/>
+      <stop offset=".28" stop-color="#64efd1"/>
+      <stop offset=".77" stop-color="#167e78"/>
+      <stop offset="1" stop-color="#111416"/>
+    </radialGradient>
+    <path id="arc" d="M 534,425 C 959,354 470,121 1052,61" fill="none"/>
+    <g id="lines">
+      <use xlink:href="#arc"/><use xlink:href="#arc" y="7"/>
+      <use xlink:href="#arc" y="14"/><use xlink:href="#arc" y="21"/>
+      <use xlink:href="#arc" y="28"/><use xlink:href="#arc" y="35"/>
+      <use xlink:href="#arc" y="42"/><use xlink:href="#arc" y="49"/>
+    </g>
+  </defs>
+  <path fill="#101113" d="M0 0h1024v500H0z"/>
+  <circle cx="790" cy="250" r="193" fill="url(#halo)"/>
+  <circle cx="790" cy="250" r="216" fill="none" stroke="#64efd1" stroke-dasharray="2 9"/>
+  <g stroke="#101113" stroke-width="4">
+    <use xlink:href="#lines" y="-112"/><use xlink:href="#lines" y="-56"/>
+    <use xlink:href="#lines"/><use xlink:href="#lines" y="56"/>
+    <use xlink:href="#lines" y="112"/>
+  </g>
+  <path fill="#64efd1" transform="translate(74 150) scale(3.1)" d="M0 20 9 2h6L5 22zm7 4L18 2h7L12 28H6zm9 4L27 6v12l-5 10z"/>
+  <g font-family="Noto Sans" fill="#fafafa">
+    <text x="176" y="228" font-size="92" font-weight="bold" letter-spacing="-5">Inkform</text>
+    <text x="78" y="304" font-size="34">Tattoo design and stencils</text>
+  </g>
+</svg>
