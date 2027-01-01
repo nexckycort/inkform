@@ -1,0 +1,48 @@
+name: Manage App Store release
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        required: true
+        type: choice
+        options: [screenshots, attach, submit]
+      build:
+        type: string
+      screenshots-run:
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        if: inputs.action == 'screenshots'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.screenshots-run }}
+          name: inkform-screens
+          path: screens
+      - name: Manage the initial iOS release
+        env:
+          BUILD_NUMBER: ${{ inputs.build }}
+          SUBMIT: ${{ inputs.action == 'submit' }}
+          ACTION: ${{ inputs.action }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: |
+          if [[ "$ACTION" == screenshots ]]; then
+            node scripts/release/apple-screens.mjs
+          else
+            node scripts/release/apple-submit.mjs
+          fi

@@ -6,14 +6,18 @@ if (apps.length !== 1 || apps[0].attributes.bundleId !== bundle)
   throw new Error('No unique Inkform app record visible to this API key')
 const app = apps[0]
 console.log('App Store Connect app', app.id)
-const versions = await apple('apps/' + app.id + '/appStoreVersions?filter[platform]=IOS')
+const versions = await apple(
+  'apps/' + app.id + '/appStoreVersions?filter[platform]=IOS'
+)
 for (const { attributes } of versions)
   console.log('iOS', attributes.versionString, attributes.appStoreState)
 const infos = await apple('apps/' + app.id + '/appInfos')
 let verified = 0
 for (const info of infos) {
   console.log('App information', info.attributes.appStoreState)
-  const locales = await apple('appInfos/' + info.id + '/appInfoLocalizations?limit=50')
+  const locales = await apple(
+    'appInfos/' + info.id + '/appInfoLocalizations?limit=50'
+  )
   for (const { attributes, id, type } of locales) {
     const locale = attributes.locale
     const privacyPolicyUrl = locale.startsWith('es')
