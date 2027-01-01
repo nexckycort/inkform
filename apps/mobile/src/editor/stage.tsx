@@ -2,6 +2,9 @@ import {
   clamp,
   editLayer,
   pinchTransform,
+  pinchSample,
+  penPressure,
+  type PenSample,
   pressureWidth,
   wrapProfiles,
   Scene,
@@ -16,6 +19,7 @@ import SplitSquareHorizontal from 'lucide-react-native/icons/split-square-horizo
 import React, { useRef, useState, useEffect } from 'react'
 import {
   GestureResponderEvent,
+  type PointerEvent,
   DeviceEventEmitter,
   Platform,
   StyleSheet,
@@ -74,16 +78,28 @@ export default function Stage({
   const [compare, show] = useState(false)
   const [view, setView] = useState({ zoom: 1, x: 0, y: 0 })
   const { zoom, x, y } = view
-  const pressure = useRef({ time: -1000, pressure: 0 })
+  const pressure = useRef<PenSample[]>([])
+  const pencil = useRef<number | undefined>(undefined)
+  function pencilSample({ nativeEvent }: PointerEvent) {
+    if (tool !== 'brush' || Platform.OS !== 'ios') return
+    pencil.current =
+      nativeEvent.pointerType === 'pen' && nativeEvent.buttons
+        ? nativeEvent.pressure
+        : undefined
+  }
   useEffect(() => {
     if (Platform.OS !== 'android' || tool !== 'brush') return undefined
     const subscription = DeviceEventEmitter.addListener(
       'InkStylusPressure',
-      (sample: { time: number; pressure: number }) => {
-        pressure.current = sample
+      (sample: PenSample) => {
+        pressure.current.push(sample)
+        if (pressure.current.length > 16) pressure.current.shift()
       }
     )
-    return () => subscription.remove()
+    return () => {
+      subscription.remove()
+      pressure.current = []
+    }
   }, [tool])
   const gesture = useRef({
     x: 0,
@@ -93,6 +109,7 @@ export default function Stage({
     startY: 0,
     distance: 0,
     angle: 0,
+    pair: '',
     active: undefined as Layer | undefined,
     prior: strokes,
     multi: false,
@@ -122,6 +139,7 @@ export default function Stage({
     })
   }
   function touch(event: GestureResponderEvent, start = false) {
+    if (w <= 0 || h <= 0) return
     const { locationX, locationY, touches } = event.nativeEvent
     if (start) {
       gesture.current = {
@@ -132,6 +150,7 @@ export default function Stage({
         startY: locationY,
         distance: 0,
         angle: 0,
+        pair: '',
         active: undefined,
         prior: strokes,
         multi: false,
@@ -141,14 +160,14 @@ export default function Stage({
     }
     const g = gesture.current
     if (touches.length >= 2) {
-      const a = touches[0]!,
-        b = touches[1]!
-      const d = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)
-      const mx = (a.locationX + b.locationX) / 2 - area.width / 2 - g.x,
-        my = (a.locationY + b.locationY) / 2 - area.height / 2 - g.y
-      const radians = Math.atan2(b.pageY - a.pageY, b.pageX - a.pageX)
+      const sample = pinchSample(touches[0]!, touches[1]!)
+      if (g.multi && g.pair !== sample.pair) return
+      const { distance: d, angle: radians } = sample
+      const mx = sample.x - area.width / 2 - g.x,
+        my = sample.y - area.height / 2 - g.y
       if (!g.multi) {
         g.multi = true
+        g.pair = sample.pair
         g.distance = Math.max(1, d)
         g.startX = mx
         g.startY = my
@@ -197,14 +216,19 @@ export default function Stage({
       if (!stroke.current && (px < 0 || px > 1 || py < 0 || py > 1)) return
       const next = [clamp(px, 0, 1), clamp(py, 0, 1)]
       const prev = stroke.current
-      const sample = pressure.current
       const force =
         Platform.OS === 'android'
-          ? Math.abs(event.nativeEvent.timestamp - sample.time) <= 30
-            ? sample.pressure
-            : undefined
-          : event.nativeEvent.force
-      const pointWidth = pressureWidth(force)
+          ? penPressure(
+              pressure.current,
+              event.nativeEvent.identifier,
+              event.nativeEvent.timestamp
+            )
+          : (pencil.current ?? event.nativeEvent.force)
+      const last = prev?.points[prev.points.length - 1]
+      if (last && last[0] === next[0] && last[1] === next[1]) return
+      const pointWidth = event.nativeEvent.touches.length
+        ? pressureWidth(force)
+        : (prev?.pressures?.[prev.points.length - 1] ?? pressureWidth(force))
       const pressures =
         pointWidth !== 1 || prev?.pressures
           ? [
@@ -235,7 +259,9 @@ export default function Stage({
       }
     } else if (zoom > 1) changeZoom(zoom, g.x + dx, g.y + dy)
   }
-  function end() {
+  function end(event: GestureResponderEvent) {
+    if (stroke.current && tool === 'brush' && !gesture.current.multi)
+      touch(event)
     if (gesture.current.layer) finish()
     if (stroke.current) {
       setStrokes([...gesture.current.prior, stroke.current])
@@ -280,6 +306,14 @@ export default function Stage({
       )}
       <View
         style={StyleSheet.absoluteFill}
+        onPointerDown={pencilSample}
+        onPointerMove={pencilSample}
+        onPointerUp={() => {
+          pencil.current = undefined
+        }}
+        onPointerCancel={() => {
+          pencil.current = undefined
+        }}
         onStartShouldSetResponder={() => true}
         onResponderGrant={(e) => touch(e, true)}
         onResponderStart={(e) => {

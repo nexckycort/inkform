@@ -150,3 +150,80 @@ fn selection_tracks_pen_pressure_and_restored_regions() -> Result<()> {
     assert!(alpha.into_iter().all(|a| a == 0 || a == 255));
     Ok(())
 }
+
+#[test]
+fn transfer_retouch_overwrites_only_the_requested_line_without_tracing_it_twice() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let original = RgbaImage::from_fn(100, 100, |x, _| {
+        if x < 50 {
+            Rgba([255; 4])
+        } else {
+            Rgba([0, 0, 0, 255])
+        }
+    });
+    let source = store(&root, &original)?;
+    let req = json!({"op":"snapshot","scene":{
+        "width":100,"height":100,"angle":[0,0],"style":"transfer","contrast":0,"lights":[],
+        "layers":[{"file":source,"x":0,"y":0,"scale":1,"rotation":0,"opacity":1,"visible":true}]
+    }});
+    let snapshot = crate::command(&root, &req.to_string())?;
+    let mut output = scene(snapshot["file"].as_str().unwrap());
+    let first = output.render(&root, 100, 100, false)?;
+    assert_eq!(first[(20, 50)][0], 255);
+    assert!(first[(49, 50)][0] < 255 || first[(50, 50)][0] < 255);
+    for (ink, x) in [("#000000", 0.2), ("#ffffff", 0.5)] {
+        let brush = json!({"action":"paint","color":ink,"tip":"Pen","strokes":[
+            {"points":[[x,0.3],[x,0.7]],"size":0.08,"restore":false}
+        ]});
+        let draw = command(&root, &output, &brush)?;
+        output
+            .layers
+            .push(scene(draw["file"].as_str().unwrap()).layers.remove(0));
+    }
+    let corrected = output.render(&root, 100, 100, false)?;
+    for x in 17..23 {
+        assert_eq!(corrected[(x, 50)].0, [0, 0, 0, 255]);
+    }
+    for x in 47..53 {
+        assert_eq!(corrected[(x, 50)].0, [255; 4]);
+    }
+    for x in 0..100 {
+        assert_eq!(first[(x, 10)], corrected[(x, 10)]);
+    }
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn a_transparent_hole_cannot_stand_in_for_a_selected_subject() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let mut original = RgbaImage::from_pixel(100, 100, Rgba([255; 4]));
+    original[(50, 50)] = Rgba([0; 4]);
+    let base = scene(&store(&root, &original)?);
+    let req = json!({"action":"background","tolerance":0.5,"index":0,"strokes":[]});
+    assert!(command(&root, &base, &req).is_err());
+    assert_eq!(fs::read_dir(&root)?.count(), 1);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+#[test]
+fn unchanged_and_mismatched_masks_leave_existing_files_untouched() -> Result<()> {
+    let root = std::env::temp_dir().join(id());
+    fs::create_dir_all(&root)?;
+    let mut base = scene(&store(
+        &root,
+        &RgbaImage::from_pixel(100, 100, Rgba([255; 4])),
+    )?);
+    let req = json!({"action":"mask", "index":0, "strokes":[
+        {"points":[[0.5,0.5]],"size":0.15,"restore":true}
+    ]});
+    assert!(command(&root, &base, &req).is_err());
+    base.layers[0].mask = Some(save_mask(&root, &GrayImage::new(100, 90))?);
+    assert!(command(&root, &base, &req).is_err());
+    assert_eq!(fs::read_dir(&root)?.count(), 2);
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

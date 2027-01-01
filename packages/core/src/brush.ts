@@ -49,3 +49,51 @@ export function pressureWidth(force: number | undefined) {
     ? 0.2 + 0.8 * Math.min(1, force)
     : 1
 }
+
+type Contact = {
+  identifier: number | string
+  pageX: number
+  pageY: number
+  locationX: number
+  locationY: number
+}
+
+export function pinchSample(first: Contact, second: Contact) {
+  const [a, b] =
+    Number(first.identifier) < Number(second.identifier)
+      ? [first, second]
+      : [second, first]
+  const dx = b.pageX - a.pageX
+  const dy = b.pageY - a.pageY
+  return {
+    distance: Math.hypot(dx, dy),
+    angle: Math.atan2(dy, dx),
+    x: a.locationX + dx / 2,
+    y: a.locationY + dy / 2,
+    pair: a.identifier + '.' + b.identifier,
+  }
+}
+
+export type PenSample = {
+  identifier: number
+  time: number
+  pressure: number
+}
+
+export function penPressure(
+  samples: readonly PenSample[],
+  id: number,
+  time: number
+) {
+  let match: PenSample | undefined
+  for (const sample of samples) {
+    if (
+      sample.identifier !== id ||
+      time < sample.time ||
+      time - sample.time > 20
+    )
+      continue
+    if (!match || match.time < sample.time) match = sample
+  }
+  return match?.pressure
+}

@@ -235,12 +235,15 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
         .ok_or("Choose a visible layer")?;
     let path = file(root, &active.file)?;
     let size = image::image_dimensions(&path)?;
+    if size.0.min(size.1) == 0 || size.0.max(size.1) > 4096 {
+        return Err("Project exceeds supported limits".into());
+    }
     let mut mask = if let Some(name) = &active.mask {
-        let previous = image::open(file(root, name)?)?.into_luma8();
-        if previous.dimensions() != size {
+        let mask_path = file(root, name)?;
+        if image::image_dimensions(&mask_path)? != size {
             return Err("Layer mask size mismatch.".into());
         }
-        previous
+        image::open(mask_path)?.into_luma8()
     } else {
         GrayImage::from_pixel(size.0, size.1, Luma([255]))
     };
@@ -278,12 +281,18 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
             } else {
                 None
             };
-            let cut = regions::select(&image::open(path)?.into_rgba8(), seeds, tolerance as f32)?;
-            for (pixel, &v) in mask.iter_mut().zip(cut.iter()) {
+            let source = image::open(path)?.into_rgba8();
+            let cut = regions::select(&source, seeds, tolerance as f32)?;
+            let mut visible = false;
+            for ((pixel, &v), src) in mask.iter_mut().zip(cut.iter()).zip(source.pixels()) {
+                if src[3] == 0 {
+                    continue;
+                }
                 changed |= v < *pixel;
                 *pixel = (*pixel).min(v);
+                visible |= *pixel > 0;
             }
-            if !mask.iter().any(|&v| v > 0) {
+            if !visible {
                 return Err("No subject found. Lower tolerance or mark the object.".into());
             }
         }

@@ -1,3 +1,4 @@
+#import <React/RCTConstants.h>
 #import <React/RCTBridgeModule.h>
 #import <React/RCTViewManager.h>
 #import <UIKit/UIKit.h>
@@ -46,6 +47,7 @@ RCT_EXPORT_METHOD(run:(NSString *)request resolve:(RCTPromiseResolveBlock)resolv
 @property(nonatomic,strong) dispatch_queue_t worker;
 @end
 @implementation InkPreview
++ (void)load { RCTSetDispatchW3CPointerEvents(YES); }
 - (instancetype)init {
   if ((self = [super initWithFrame:CGRectZero])) {
     _worker = dispatch_queue_create("cc.evuo.inkform.frames", DISPATCH_QUEUE_SERIAL);

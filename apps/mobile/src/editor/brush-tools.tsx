@@ -3,6 +3,7 @@ import {
   editLayer,
   layer,
   removeMask,
+  scene,
   type Scene,
   type Stroke,
 } from '@inkform/core'
@@ -11,10 +12,11 @@ import Eraser from 'lucide-react-native/icons/eraser'
 import Paintbrush from 'lucide-react-native/icons/paintbrush'
 import Scissors from 'lucide-react-native/icons/scissors'
 import Undo2 from 'lucide-react-native/icons/undo-2'
-import { Pressable, ScrollView, View } from 'react-native'
+import { useRef } from 'react'
+import { ScrollView, View } from 'react-native'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, Range, Title, mint, s } from '../components/ui'
-import { Text, useLocale } from '../locale'
+import { Alert, Pressable, Text, useLocale } from '../locale'
 
 export type BrushState = {
   strokes: Stroke[]
@@ -55,7 +57,12 @@ const titles = {
   mask: 'Apply mask',
   paint: 'New drawing',
 }
-const swatches = [palette.black, palette.faded, ...colors]
+const swatches = [
+  palette.black,
+  palette.white,
+  palette.faded,
+  ...colors.slice(1),
+]
 
 export function BrushTools({
   sizes,
@@ -75,29 +82,50 @@ export function BrushTools({
   const mask = mode === 'Mask'
   const draw = mode === 'Draw'
   const ready = strokes.length > 0
-  const canDraw = base.layers.length < 12
+  const correcting = base.style === 'transfer' || base.style === 'stencil'
+  const canDraw = correcting || base.layers.length < 12
+  const saving = useRef(false)
   function save(action: keyof typeof titles) {
-    const title = titles[action]
-    void task(title, async () => {
-      const { file } = await run('brush', {
-        action,
-        index,
-        strokes,
-        color,
-        tip,
-        tolerance,
-        scene: base,
+    const retouch = correcting && action === 'paint'
+    const title = retouch ? 'Retouch stencil' : titles[action]
+    function runBrush() {
+      if (saving.current) return
+      saving.current = true
+      void task(title, async () => {
+        const target = retouch
+          ? scene(await run('snapshot', { scene: base }))
+          : base
+        const { file } = await run('brush', {
+          action,
+          index,
+          strokes,
+          color,
+          tip,
+          tolerance,
+          scene: target,
+        })
+        if (action === 'paint') {
+          apply(
+            { ...target, layers: [...target.layers, layer(file, 'Drawing')] },
+            title
+          )
+          select(target.layers.length)
+        } else {
+          apply(editLayer(base, index, { mask: file }), title)
+        }
+      }).finally(() => {
+        saving.current = false
       })
-      if (action === 'paint') {
-        apply(
-          { ...base, layers: [...base.layers, layer(file, 'Drawing')] },
-          title
-        )
-        select(base.layers.length)
-      } else {
-        apply(editLayer(base, index, { mask: file }), title)
-      }
-    })
+    }
+    if (!retouch) return runBrush()
+    Alert.alert(
+      title,
+      'This freezes the visible stencil into one image and adds your corrections on a new layer. Undo to recover the original layers and stencil settings.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Continue', onPress: runBrush },
+      ]
+    )
   }
   return (
     <View style={[s.panel, { gap: 6 }]}>
@@ -242,6 +270,11 @@ export function BrushTools({
               />
             ))}
           </ScrollView>
+          {correcting && (
+            <Text style={s.small}>
+              Use black to add lines or white to cover them.
+            </Text>
+          )}
           {!canDraw && (
             <Text style={s.small}>Remove a layer to add a drawing.</Text>
           )}
@@ -252,7 +285,7 @@ export function BrushTools({
           >
             <Button
               variant='primary'
-              label='Add drawing'
+              label={correcting ? 'Retouch stencil' : 'Add drawing'}
               disabled={!ready || !canDraw}
               onPress={() => save('paint')}
             />

@@ -19,6 +19,11 @@ export const tools = {
   'Clear mask': 'Borrar máscara',
   'New drawing': 'Nuevo dibujo',
   'Add drawing': 'Añadir dibujo',
+  'Retouch stencil': 'Retocar plantilla',
+  'Use black to add lines or white to cover them.':
+    'Usa negro para añadir líneas o blanco para cubrirlas.',
+  'This freezes the visible stencil into one image and adds your corrections on a new layer. Undo to recover the original layers and stencil settings.':
+    'La plantilla visible se fijará en una sola imagen y tus correcciones quedarán en otra capa. Deshaz la acción para recuperar las capas originales y los ajustes de la plantilla.',
   Mask: 'Máscara',
   Draw: 'Dibujar',
   Select: 'Seleccionar',
