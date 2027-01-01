@@ -1,0 +1,381 @@
+import {
+  clamp,
+  commit,
+  flatten,
+  initial,
+  layer,
+  replace,
+  sample,
+  Scene,
+  Studio,
+} from '@inkform/core'
+import { en } from '@inkform/i18n'
+import { palette } from '@inkform/theme'
+import Check from 'lucide-react-native/icons/check'
+import Download from 'lucide-react-native/icons/download'
+import History from 'lucide-react-native/icons/history'
+import ImagePlus from 'lucide-react-native/icons/image-plus'
+import Redo2 from 'lucide-react-native/icons/redo-2'
+import Undo2 from 'lucide-react-native/icons/undo-2'
+import X from 'lucide-react-native/icons/x'
+import { useEffect, useState } from 'react'
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native'
+import { exportPNG, pick, run } from '../../modules/inkform-engine/src'
+import { Button, Logo, mint, s } from '../components/ui'
+import { createDraft } from './draft'
+import { Generate } from './generate'
+import Stage from './stage'
+import {
+  Angle,
+  BrushState,
+  BrushTools,
+  Layers,
+  Lighting,
+  Looks,
+  Tool,
+  Toolbar,
+} from './tools'
+
+const fail = (e: unknown) =>
+  Alert.alert('Inkform', e instanceof Error ? e.message : String(e))
+const cleanBrush: BrushState = { brush: 0.09, restore: false, strokes: [] }
+export default function Editor({
+  studio,
+  root,
+}: {
+  studio: Studio
+  root: string
+}) {
+  const [project, setProject] = useState(studio)
+  const [tool, choose] = useState<Tool>('light')
+  const [busy, setBusy] = useState('')
+  const [history, showHistory] = useState(false)
+  const [selected, select] = useState(0)
+  const [brush, paint] = useState(cleanBrush)
+  const [draft] = useState(createDraft)
+  const preview = draft.update
+  const { width, height } = useWindowDimensions()
+  const landscape = width > height
+  const base = project.entries[project.index]!.scene
+  const index = Math.min(selected, base.layers.length - 1)
+  const active = base.layers[index]!
+  const original = project.entries[0]!.scene
+  useEffect(() => {
+    void run('save', { data: project }).catch(fail)
+  }, [project])
+  function apply(next: Scene, title: string) {
+    preview()
+    setProject((current) => commit(current, next, title))
+    paint(cleanBrush)
+  }
+  function jump(next: number) {
+    preview()
+    paint(cleanBrush)
+    setProject({ ...project, index: next })
+    showHistory(false)
+  }
+  const edits = {
+    base,
+    draft,
+    preview,
+    apply,
+    finish: () => {
+      const next = draft.read()
+      if (next)
+        apply(
+          next,
+          tool === 'layers'
+            ? 'Move layer'
+            : tool === 'angle'
+              ? 'Perspective'
+              : 'Lighting'
+        )
+    },
+  }
+  async function task(label: string, action: () => Promise<void>) {
+    setBusy(label)
+    try {
+      await action()
+    } catch (e) {
+      fail(e)
+    } finally {
+      setBusy('')
+    }
+  }
+  function load(next: Studio) {
+    preview()
+    setProject(next)
+    paint(cleanBrush)
+    select(0)
+    choose('light')
+  }
+  function importFile(add = false) {
+    void task('Opening image', async () => {
+      const image = await pick()
+      if (!image) return
+      if (!add) {
+        load(initial(image))
+        return
+      }
+      apply(
+        {
+          ...base,
+          layers: [
+            ...base.layers,
+            {
+              ...layer(image.file, 'Image ' + (base.layers.length + 1)),
+              scale: 0.6,
+            },
+          ],
+        },
+        'New layer'
+      )
+      select(base.layers.length)
+    })
+  }
+  function start() {
+    Alert.alert(
+      'Replace design',
+      'This will replace the current project and its history. Export a PNG first to keep the result.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sample', onPress: () => load(sample()) },
+        { text: 'Gallery', onPress: () => importFile() },
+      ]
+    )
+  }
+  function process(op: 'split' | 'cut' | 'erase') {
+    const title = {
+      split: 'Split by tone',
+      cut: 'Extract layer',
+      erase: 'Erase area',
+    }[op]
+    const go = () =>
+      void task(title, async () => {
+        const files = await run(op, {
+          scene: base,
+          strokes: brush.strokes,
+        })
+        apply(flatten(base, files), title)
+        select(files.length - 1)
+        choose(op === 'erase' ? 'brush' : 'layers')
+      })
+    if (op === 'split' || base.layers.length > 1) {
+      Alert.alert(
+        title,
+        (op === 'split'
+          ? 'Inkform will split the image into ink, shadows and color layers. '
+          : '') +
+          'This merges visible layers. You can restore the previous step in History.',
+        [{ text: 'Cancel' }, { text: 'Continue', onPress: go }]
+      )
+    } else go()
+  }
+  function share() {
+    void task('Exporting PNG', async () => {
+      const url = await exportPNG(base)
+      const { default: Share } = await import('react-native-share')
+      await Share.open({
+        url,
+        type: 'image/png',
+        failOnCancel: false,
+        title: 'Export design',
+      })
+    })
+  }
+  const panels = {
+    light: <Lighting {...edits} />,
+    angle: <Angle {...edits} />,
+    style: <Looks {...edits} />,
+    layers: (
+      <Layers
+        {...edits}
+        root={root}
+        index={index}
+        select={select}
+        add={() => importFile(true)}
+        split={() => process('split')}
+      />
+    ),
+    brush: (
+      <BrushTools
+        value={brush}
+        change={(patch) => paint((previous) => ({ ...previous, ...patch }))}
+        process={process}
+      />
+    ),
+    ai: <Generate scene={base} root={root} apply={apply} />,
+  }
+  return (
+    <>
+      <View
+        style={[
+          s.spread,
+          {
+            height: 60,
+            paddingHorizontal: 12,
+            borderBottomWidth: 1,
+            borderColor: palette.line,
+          },
+        ]}
+      >
+        <Logo />
+        <View style={[s.row, { gap: width < 390 ? 0 : 4 }]}>
+          <Button
+            variant='icon'
+            icon={ImagePlus}
+            label={en.import}
+            onPress={start}
+          />
+          <Button
+            variant='icon'
+            icon={Undo2}
+            label={en.undo}
+            disabled={!project.index}
+            onPress={() => jump(project.index - 1)}
+          />
+          <Button
+            variant='icon'
+            icon={Redo2}
+            label={en.redo}
+            disabled={project.index === project.entries.length - 1}
+            onPress={() => jump(project.index + 1)}
+          />
+          <Button
+            variant='icon'
+            icon={History}
+            label={en.history}
+            onPress={() => showHistory(true)}
+          />
+          <Button
+            variant='primary'
+            style={{ marginLeft: 4, paddingHorizontal: width < 365 ? 10 : 14 }}
+            icon={Download}
+            label={width < 365 ? 'PNG' : en.export}
+            onPress={share}
+          />
+        </View>
+      </View>
+      <View style={[s.fill, { flexDirection: landscape ? 'row' : 'column' }]}>
+        <Stage
+          key={original.layers[0]!.file}
+          scene={base}
+          original={original}
+          draft={draft}
+          tool={tool}
+          selected={index}
+          {...brush}
+          setStrokes={(strokes) => paint((p) => ({ ...p, strokes }))}
+          move={(x, y) =>
+            preview(
+              tool === 'layers'
+                ? {
+                    ...base,
+                    layers: replace(base.layers, index, {
+                      x: clamp(active.x + x, -1, 1),
+                      y: clamp(active.y + y, -1, 1),
+                    }),
+                  }
+                : {
+                    ...base,
+                    angle: [
+                      clamp(base.angle[0]! + x * 2, -1, 1),
+                      clamp(base.angle[1]! + y * 2, -1, 1),
+                    ],
+                  }
+            )
+          }
+          finish={edits.finish}
+        />
+        <View
+          style={landscape ? { width: Math.min(400, width * 0.52) } : undefined}
+        >
+          {landscape ? <ScrollView>{panels[tool]}</ScrollView> : panels[tool]}
+          <Toolbar
+            tool={tool}
+            choose={(next) => {
+              preview()
+              choose(next)
+            }}
+          />
+        </View>
+      </View>
+      <Modal
+        visible={history}
+        transparent
+        animationType='slide'
+        onRequestClose={() => showHistory(false)}
+      >
+        <Pressable
+          style={{
+            flex: 1,
+            backgroundColor: palette.scrim,
+            justifyContent: 'flex-end',
+          }}
+          onPress={() => showHistory(false)}
+        >
+          <View
+            style={[
+              s.panel,
+              {
+                maxHeight: '75%',
+                paddingBottom: 42,
+                borderTopLeftRadius: 22,
+                borderTopRightRadius: 22,
+              },
+            ]}
+          >
+            <View style={s.spread}>
+              <Text style={s.h}>History</Text>
+              <Button
+                variant='icon'
+                icon={X}
+                label='Close'
+                onPress={() => showHistory(false)}
+              />
+            </View>
+            <ScrollView>
+              {project.entries
+                .map((entry, i) => (
+                  <Pressable
+                    key={i}
+                    style={[s.row, { paddingVertical: 14 }]}
+                    onPress={() => jump(i)}
+                  >
+                    <Text style={s.small}>
+                      {(i + 1).toString().padStart(2, '0')}
+                    </Text>
+                    <Text style={[s.text, s.fill]}>{entry.title}</Text>
+                    {project.index === i && <Check color={mint} size={20} />}
+                  </Pressable>
+                ))
+                .reverse()}
+            </ScrollView>
+          </View>
+        </Pressable>
+      </Modal>
+      {busy ? (
+        <View
+          style={[
+            StyleSheet.absoluteFill,
+            s.center,
+            { backgroundColor: palette.scrim, gap: 14 },
+          ]}
+        >
+          <ActivityIndicator color={mint} size='large' />
+          <Text style={s.text}>{busy}</Text>
+        </View>
+      ) : null}
+    </>
+  )
+}

@@ -1,0 +1,329 @@
+import { clamp, Scene, Stroke } from '@inkform/core'
+import { palette } from '@inkform/theme'
+import Maximize from 'lucide-react-native/icons/maximize'
+import Minus from 'lucide-react-native/icons/minus'
+import Plus from 'lucide-react-native/icons/plus'
+import SplitSquareHorizontal from 'lucide-react-native/icons/split-square-horizontal'
+import React, { useRef, useState } from 'react'
+import {
+  GestureResponderEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native'
+import Svg, { Circle, Defs, Pattern, Rect, Path, Mask } from 'react-native-svg'
+import { InkCanvas } from '../../modules/inkform-engine/src'
+import { Button, s, mint } from '../components/ui'
+import { type Draft, useDraft } from './draft'
+
+type Props = {
+  scene: Scene
+  original: Scene
+  draft: Draft
+  tool: string
+  selected: number
+  strokes: Stroke[]
+  brush: number
+  restore: boolean
+  setStrokes: (list: Stroke[]) => void
+  move: (dx: number, dy: number) => void
+  finish: () => void
+}
+const DotGrid = React.memo(() => (
+  <Svg
+    pointerEvents='none'
+    style={StyleSheet.absoluteFill}
+    width='100%'
+    height='100%'
+  >
+    <Defs>
+      <Pattern id='dots' width='17' height='17' patternUnits='userSpaceOnUse'>
+        <Circle cx='8' cy='8' r='0.85' fill={palette.dot} />
+      </Pattern>
+    </Defs>
+    <Rect width='100%' height='100%' fill='url(#dots)' />
+  </Svg>
+))
+function Paint({ strokes, w, h }: { strokes: Stroke[]; w: number; h: number }) {
+  return (
+    <Svg
+      pointerEvents='none'
+      style={StyleSheet.absoluteFill}
+      width={w}
+      height={h}
+    >
+      <Defs>
+        <Mask
+          id='paint'
+          x={0}
+          y={0}
+          width={w}
+          height={h}
+          maskUnits='userSpaceOnUse'
+        >
+          {strokes.map((stroke, i) => {
+            const d =
+              stroke.points
+                .map(
+                  ([x = 0, y = 0], j) => (j ? 'L' : 'M') + x * w + ' ' + y * h
+                )
+                .join(' ') + ' l0.01 0'
+            return (
+              <Path
+                key={i}
+                d={d}
+                stroke={stroke.restore ? palette.black : palette.white}
+                strokeWidth={stroke.size * w}
+                fill='none'
+                strokeLinecap='round'
+                strokeLinejoin='round'
+              />
+            )
+          })}
+        </Mask>
+      </Defs>
+      <Rect
+        width={w}
+        height={h}
+        mask='url(#paint)'
+        fill={palette.selection}
+        opacity={0.64}
+      />
+    </Svg>
+  )
+}
+export default function Stage({
+  scene,
+  original,
+  draft,
+  tool,
+  selected,
+  strokes,
+  brush,
+  restore,
+  setStrokes,
+  move,
+  finish,
+}: Props) {
+  const [area, layout] = useState({ width: 0, height: 0 })
+  const [compare, show] = useState(false)
+  const [view, setView] = useState({ zoom: 1, x: 0, y: 0 })
+  const { zoom, x, y } = view
+  const gesture = useRef({
+    x: 0,
+    y: 0,
+    zoom: 1,
+    startX: 0,
+    startY: 0,
+    distance: 0,
+    multi: false,
+    layer: false,
+  })
+  const stroke = useRef<Stroke | null>(null)
+  const data = compare ? original : scene
+  const scale = Math.max(
+    0,
+    Math.min((area.width - 44) / data.width, (area.height - 42) / data.height)
+  )
+  const w = data.width * scale,
+    h = data.height * scale
+  function changeZoom(z: number, tx = x, ty = y) {
+    const k = clamp(z, 1, 5)
+    const bx = Math.max(0, (w * k - area.width) / 2 + 28),
+      by = Math.max(0, (h * k - area.height) / 2 + 28)
+    setView({
+      zoom: k,
+      x: k === 1 ? 0 : clamp(tx, -bx, bx),
+      y: k === 1 ? 0 : clamp(ty, -by, by),
+    })
+  }
+  function touch(event: GestureResponderEvent, start = false) {
+    const { locationX, locationY, touches } = event.nativeEvent
+    if (start) {
+      gesture.current = {
+        x,
+        y,
+        zoom,
+        startX: locationX,
+        startY: locationY,
+        distance: 0,
+        multi: false,
+        layer: false,
+      }
+      stroke.current = null
+    }
+    const g = gesture.current
+    if (touches.length >= 2) {
+      const a = touches[0]!,
+        b = touches[1]!
+      const d = Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)
+      const mx = (a.pageX + b.pageX) / 2,
+        my = (a.pageY + b.pageY) / 2
+      if (!g.multi) {
+        g.multi = true
+        g.distance = Math.max(1, d)
+        g.startX = mx
+        g.startY = my
+        if (stroke.current) {
+          setStrokes(strokes.slice(0, -1))
+          stroke.current = null
+        }
+      }
+      changeZoom(
+        (g.zoom * d) / g.distance,
+        g.x + mx - g.startX,
+        g.y + my - g.startY
+      )
+      return
+    }
+    if (g.multi) return
+    const dx = locationX - g.startX,
+      dy = locationY - g.startY
+    if (tool === 'brush') {
+      const px = (locationX - area.width / 2 - x) / zoom / w + 0.5
+      const py = (locationY - area.height / 2 - y) / zoom / h + 0.5
+      if (!stroke.current && (px < 0 || px > 1 || py < 0 || py > 1)) return
+      const next = [clamp(px, 0, 1), clamp(py, 0, 1)]
+      const prev = stroke.current
+      stroke.current = {
+        size: brush,
+        restore,
+        points: [...(prev?.points ?? []), next],
+      }
+      setStrokes([...(prev ? strokes.slice(0, -1) : strokes), stroke.current])
+    } else if (tool === 'layers' && scene.layers[selected]?.visible) {
+      if (!start) {
+        g.layer = true
+        move(dx / (w * zoom), dy / (h * zoom))
+      }
+    } else if (tool === 'angle') {
+      if (!start) {
+        g.layer = true
+        move(dx / w, dy / h)
+      }
+    } else if (zoom > 1) changeZoom(zoom, g.x + dx, g.y + dy)
+  }
+  function end() {
+    if (gesture.current.layer) finish()
+    stroke.current = null
+  }
+  return (
+    <View
+      style={[
+        s.fill,
+        s.center,
+        { backgroundColor: palette.stage, overflow: 'hidden' },
+      ]}
+      onLayout={(e) => layout(e.nativeEvent.layout)}
+    >
+      <DotGrid />
+      {w > 0 && (
+        <View
+          pointerEvents='none'
+          style={{
+            width: w,
+            height: h,
+            backgroundColor: palette.white,
+            borderRadius: 3,
+            overflow: 'hidden',
+            transform: [{ translateX: x }, { translateY: y }, { scale: zoom }],
+          }}
+        >
+          <Preview base={data} compare={compare} store={draft} zoom={zoom} />
+          {!compare && tool === 'brush' && strokes.length > 0 && (
+            <Paint strokes={strokes} w={w} h={h} />
+          )}
+        </View>
+      )}
+      <View
+        style={StyleSheet.absoluteFill}
+        onStartShouldSetResponder={() => true}
+        onResponderGrant={(e) => touch(e, true)}
+        onResponderMove={(e) => touch(e)}
+        onResponderRelease={end}
+        onResponderTerminate={end}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          left: 10,
+          top: 12,
+          gap: 7,
+          alignItems: 'center',
+        }}
+      >
+        <Pressable
+          accessibilityLabel='Fit to screen'
+          onPress={() => changeZoom(zoom === 1 ? 1.5 : 1)}
+          style={[s.row, s.floating, { gap: 6 }]}
+        >
+          <Maximize color={palette.zoom} size={14} />
+          <Text
+            style={{ color: palette.white, fontSize: 11, fontWeight: '700' }}
+          >
+            {Math.round(zoom * 100)}%
+          </Text>
+        </Pressable>
+        {zoom > 1 && (
+          <View style={[s.floating, { paddingHorizontal: 0 }]}>
+            <Button
+              variant='icon'
+              label='Zoom in'
+              icon={Plus}
+              onPress={() => changeZoom(zoom + 0.5)}
+            />
+            <Button
+              variant='icon'
+              label='Zoom out'
+              icon={Minus}
+              onPress={() => changeZoom(zoom - 0.5)}
+            />
+          </View>
+        )}
+      </View>
+      <Pressable
+        accessibilityLabel='Hold to compare'
+        onPressIn={() => show(true)}
+        onPressOut={() => show(false)}
+        style={[
+          s.floating,
+          s.row,
+          { position: 'absolute', right: 10, top: 12, gap: 5 },
+        ]}
+      >
+        <SplitSquareHorizontal
+          size={17}
+          color={compare ? mint : palette.white}
+        />
+        {compare && <Text style={s.text}>Original</Text>}
+      </Pressable>
+    </View>
+  )
+}
+
+function Preview({
+  base,
+  compare,
+  store,
+  zoom,
+}: {
+  base: Scene
+  compare: boolean
+  store: Draft
+  zoom: number
+}) {
+  const draft = useDraft(store)
+  const data = compare ? base : (draft ?? base)
+  const target = Math.min(
+    1,
+    (draft ? 460 : zoom > 1.2 ? 1800 : 1080) / Math.max(data.width, data.height)
+  )
+  const frameData = JSON.stringify({
+    scene: data,
+    w: Math.max(1, Math.round(data.width * target)),
+    h: Math.max(1, Math.round(data.height * target)),
+    draft: !!draft && !compare,
+  })
+  return <InkCanvas style={StyleSheet.absoluteFill} frameData={frameData} />
+}

@@ -1,0 +1,514 @@
+import {
+  colors,
+  Layer,
+  Light,
+  replace,
+  rgb,
+  Scene,
+  Stroke,
+} from '@inkform/core'
+import { en } from '@inkform/i18n'
+import { palette } from '@inkform/theme'
+import ArrowDown from 'lucide-react-native/icons/arrow-down'
+import ArrowUp from 'lucide-react-native/icons/arrow-up'
+import Box from 'lucide-react-native/icons/box'
+import Brush from 'lucide-react-native/icons/brush'
+import Eraser from 'lucide-react-native/icons/eraser'
+import Eye from 'lucide-react-native/icons/eye'
+import EyeOff from 'lucide-react-native/icons/eye-off'
+import Layers3 from 'lucide-react-native/icons/layers-3'
+import Paintbrush from 'lucide-react-native/icons/paintbrush'
+import Plus from 'lucide-react-native/icons/plus'
+import Power from 'lucide-react-native/icons/power'
+import Scissors from 'lucide-react-native/icons/scissors'
+import SlidersHorizontal from 'lucide-react-native/icons/sliders-horizontal'
+import Sparkles from 'lucide-react-native/icons/sparkles'
+import Sun from 'lucide-react-native/icons/sun'
+import Trash2 from 'lucide-react-native/icons/trash-2'
+import Undo2 from 'lucide-react-native/icons/undo-2'
+import { useState } from 'react'
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native'
+import { Button, Orb, Range, Title, mint, s } from '../components/ui'
+import { type Draft, useDraft } from './draft'
+
+export type Edits = {
+  base: Scene
+  draft: Draft
+  preview: (next: Scene) => void
+  apply: (next: Scene, title: string) => void
+  finish: () => void
+}
+export const tools = [
+  { id: 'light', icon: Sun },
+  { id: 'layers', icon: Layers3 },
+  { id: 'angle', icon: Box },
+  { id: 'brush', icon: Brush },
+  { id: 'style', icon: SlidersHorizontal },
+  { id: 'ai', icon: Sparkles },
+] as const
+export type Tool = (typeof tools)[number]['id']
+export function Toolbar({
+  tool,
+  choose,
+}: {
+  tool: Tool
+  choose: (next: Tool) => void
+}) {
+  return (
+    <View
+      style={[
+        s.spread,
+        {
+          paddingHorizontal: 6,
+          paddingVertical: 7,
+          borderTopWidth: 1,
+          borderColor: palette.line,
+        },
+      ]}
+    >
+      {tools.map(({ id, icon: Icon }) => {
+        const active = tool === id,
+          color = active ? mint : palette.faded
+        return (
+          <Pressable
+            key={id}
+            accessibilityRole='button'
+            accessibilityLabel={en[id]}
+            accessibilityState={{ selected: active }}
+            testID={'tool-' + id}
+            onPress={() => choose(id)}
+            style={[
+              s.center,
+              s.fill,
+              { gap: 5, height: 55, borderRadius: 14 },
+              active && { backgroundColor: palette.active },
+            ]}
+          >
+            <Icon size={22} color={color} strokeWidth={1.9} />
+            <Text style={{ color, fontSize: 11, fontWeight: '600' }}>
+              {en[id]}
+            </Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+export function Lighting({ base, draft, preview, apply, finish }: Edits) {
+  const scene = useDraft(draft) ?? base
+  const [index, select] = useState(0)
+  const light = scene.lights[index]!
+  const size = Math.min(120, useWindowDimensions().width * 0.29)
+  const update = (delta: Partial<Light>) => ({
+    ...scene,
+    lights: replace(scene.lights, index, delta),
+  })
+  const set = (delta: Partial<Light>) =>
+    apply(update(delta), 'Light ' + (index + 1))
+  return (
+    <View style={s.panel}>
+      <Title
+        text={en.lighting}
+        reset={() =>
+          apply(
+            { ...scene, lights: scene.lights.map((l) => ({ ...l, power: 0 })) },
+            'Turn off lights'
+          )
+        }
+      />
+      <View style={[s.row, { gap: 18 }]}>
+        <Orb
+          size={size}
+          light={light}
+          move={(x, y) => preview(update({ x, y, power: light.power || 0.5 }))}
+          end={finish}
+        />
+        <View style={[s.fill, { gap: 9 }]}>
+          <View style={s.row}>
+            {scene.lights.map((l, i) => (
+              <Pressable
+                key={i === 0 ? 'key' : 'fill'}
+                accessibilityLabel={'Light ' + (i + 1)}
+                onPress={() => select(i)}
+                style={[
+                  s.fill,
+                  s.button,
+                  {
+                    gap: 5,
+                    paddingHorizontal: 4,
+                    borderWidth: 1,
+                    borderColor: i === index ? mint : palette.track,
+                    backgroundColor:
+                      i === index ? palette.active : palette.button,
+                  },
+                ]}
+              >
+                <View
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: 4,
+                    backgroundColor: l.power ? mint : palette.faded,
+                  }}
+                />
+                <Text
+                  style={[
+                    s.text,
+                    { fontSize: 12, color: i === index ? mint : palette.label },
+                  ]}
+                >
+                  Light {i + 1}
+                </Text>
+              </Pressable>
+            ))}
+            <Button
+              variant='icon'
+              label={light.power ? 'Turn off light' : 'Turn on light'}
+              icon={Power}
+              active={!!light.power}
+              onPress={() => set({ power: light.power ? 0 : 0.5 })}
+            />
+          </View>
+          <View style={s.spread}>
+            {colors.map((c, i) => {
+              const active = rgb(c).every((n, j) => n === light.color[j])
+              return (
+                <Pressable
+                  key={c}
+                  hitSlop={3}
+                  accessibilityLabel={
+                    ['White', 'Amber', 'Coral', 'Lilac', 'Blue', 'Turquoise'][i]
+                  }
+                  onPress={() =>
+                    set({ color: rgb(c), power: light.power || 0.55 })
+                  }
+                  style={[
+                    s.center,
+                    {
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      borderWidth: 1.5,
+                      borderColor: active ? mint : 'transparent',
+                    },
+                  ]}
+                >
+                  <View
+                    style={{
+                      width: 20,
+                      height: 20,
+                      borderRadius: 10,
+                      backgroundColor: c,
+                    }}
+                  />
+                </Pressable>
+              )
+            })}
+          </View>
+          <Range
+            label={en.intensity}
+            value={light.power}
+            update={(power) => preview(update({ power }))}
+            end={(power) => set({ power })}
+          />
+        </View>
+      </View>
+    </View>
+  )
+}
+export function Angle({ base, draft, preview, apply, finish }: Edits) {
+  const scene = useDraft(draft) ?? base
+  const select = (angle: number[]) => apply({ ...scene, angle }, 'Perspective')
+  return (
+    <View style={s.panel}>
+      <Title text='Perspective' reset={() => select([0, 0])} />
+      <View style={[s.row, { gap: 20 }]}>
+        <Orb
+          angle
+          size={120}
+          light={{
+            ...scene.lights[0]!,
+            x: scene.angle[0]!,
+            y: scene.angle[1]!,
+          }}
+          move={(x, y) => preview({ ...scene, angle: [x, y] })}
+          end={finish}
+        />
+        <View style={[s.fill, { gap: 8 }]}>
+          {['Top', 'Bottom', 'Left', 'Right'].map((label, i) => (
+            <Button
+              key={label}
+              style={{ minHeight: 26 }}
+              label={label}
+              onPress={() =>
+                select(
+                  [
+                    [0, -0.65],
+                    [0, 0.65],
+                    [-0.65, 0],
+                    [0.65, 0],
+                  ][i]!
+                )
+              }
+            />
+          ))}
+        </View>
+      </View>
+    </View>
+  )
+}
+export function Looks({ base, draft, preview, apply }: Edits) {
+  const scene = useDraft(draft) ?? base
+  const set = (contrast: number) => apply({ ...scene, contrast }, 'Contrast')
+  return (
+    <View style={s.panel}>
+      <Title
+        text='Style'
+        reset={() =>
+          apply({ ...scene, style: 'original', contrast: 0 }, 'No filter')
+        }
+      />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.row}
+      >
+        {Object.entries({
+          original: 'Original',
+          graphite: 'Graphite',
+          noir: 'Black',
+          stencil: 'Stencil',
+        }).map(([style, label]) => (
+          <Button
+            key={style}
+            label={label}
+            active={scene.style === style}
+            onPress={() => apply({ ...scene, style }, label)}
+          />
+        ))}
+      </ScrollView>
+      <Range
+        label='Contrast'
+        value={scene.contrast}
+        min={-0.7}
+        update={(contrast) => preview({ ...scene, contrast })}
+        end={set}
+      />
+    </View>
+  )
+}
+type LayerProps = Edits & {
+  root: string
+  index: number
+  select: (i: number) => void
+  add: () => void
+  split: () => void
+}
+export function Layers({
+  base,
+  draft,
+  preview,
+  apply,
+  root,
+  index,
+  select,
+  add,
+  split,
+}: LayerProps) {
+  const scene = useDraft(draft) ?? base
+  const [param, setParam] = useState<'scale' | 'rotation' | 'opacity'>('scale')
+  const layers = scene.layers
+  const current = layers[index]!
+  const change = (patch: Partial<Layer>) => ({
+    ...scene,
+    layers: replace(layers, index, patch),
+  })
+  const reorder = (next: number) => {
+    const list = layers.slice()
+    list.splice(index, 1)
+    list.splice(next, 0, current)
+    apply({ ...scene, layers: list }, 'Layer order')
+    select(next)
+  }
+  return (
+    <View style={s.panel}>
+      <Title text='Layers'>
+        <View style={s.row}>
+          <Button label='Split' icon={Scissors} onPress={split} />
+          <Button
+            label='Add'
+            icon={Plus}
+            disabled={layers.length >= 12}
+            onPress={add}
+          />
+        </View>
+      </Title>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={s.row}
+      >
+        {layers.map((l, i) => (
+          <Pressable
+            key={l.file}
+            style={[
+              s.button,
+              { paddingHorizontal: 6 },
+              i === index && { backgroundColor: palette.active },
+            ]}
+            onPress={() => select(i)}
+          >
+            <Image
+              source={{ uri: 'file://' + root + '/' + l.file }}
+              style={{
+                height: 31,
+                width: 24,
+                borderRadius: 3,
+                backgroundColor: palette.white,
+              }}
+            />
+            <Text style={[s.text, i === index && { color: mint }]}>
+              {l.name}
+            </Text>
+            <Button
+              variant='icon'
+              label={l.visible ? 'Hide' : 'Show'}
+              icon={l.visible ? Eye : EyeOff}
+              onPress={() =>
+                apply(
+                  {
+                    ...scene,
+                    layers: replace(layers, i, { visible: !l.visible }),
+                  },
+                  'Visibility'
+                )
+              }
+            />
+          </Pressable>
+        ))}
+      </ScrollView>
+      <View style={s.spread}>
+        {(['scale', 'rotation', 'opacity'] as const).map((p, i) => (
+          <Button
+            key={p}
+            style={{ paddingHorizontal: 7 }}
+            label={['Scale', 'Rotate', 'Opacity'][i]!}
+            active={param === p}
+            onPress={() => setParam(p)}
+          />
+        ))}
+        <Button
+          variant='icon'
+          label='Raise'
+          icon={ArrowUp}
+          disabled={index === layers.length - 1}
+          onPress={() => reorder(index + 1)}
+        />
+        <Button
+          variant='icon'
+          label='Lower'
+          icon={ArrowDown}
+          disabled={!index}
+          onPress={() => reorder(index - 1)}
+        />
+        <Button
+          variant='icon'
+          label='Delete layer'
+          icon={Trash2}
+          disabled={layers.length === 1}
+          onPress={() => {
+            select(0)
+            apply(
+              { ...scene, layers: layers.filter((_, i) => i !== index) },
+              'Delete layer'
+            )
+          }}
+        />
+      </View>
+      <Range
+        key={param}
+        label='Drag layer'
+        value={current[param]}
+        min={param === 'scale' ? 0.1 : param === 'rotation' ? -180 : 0}
+        max={param === 'scale' ? 3 : param === 'rotation' ? 180 : 1}
+        factor={param === 'rotation' ? 1 : 100}
+        unit={param === 'rotation' ? '°' : '%'}
+        update={(v) => preview(change({ [param]: v }))}
+        end={(v) => apply(change({ [param]: v }), 'Transform')}
+      />
+    </View>
+  )
+}
+export type BrushState = { strokes: Stroke[]; brush: number; restore: boolean }
+export function BrushTools({
+  value,
+  change,
+  process,
+}: {
+  value: BrushState
+  change: (patch: Partial<BrushState>) => void
+  process: (op: 'cut' | 'erase') => void
+}) {
+  const { restore, brush, strokes } = value
+  return (
+    <View style={s.panel}>
+      <Title text='Selection'>
+        <View style={s.row}>
+          <Button
+            variant='icon'
+            icon={Paintbrush}
+            active={!restore}
+            label='Paint'
+            onPress={() => change({ restore: false })}
+          />
+          <Button
+            variant='icon'
+            icon={Eraser}
+            active={restore}
+            label='Restore'
+            onPress={() => change({ restore: true })}
+          />
+          <Button
+            variant='icon'
+            label='Undo stroke'
+            icon={Undo2}
+            disabled={!strokes.length}
+            onPress={() => change({ strokes: strokes.slice(0, -1) })}
+          />
+        </View>
+      </Title>
+      <Range
+        label='Diameter'
+        value={brush}
+        min={0.01}
+        max={0.36}
+        update={(v) => change({ brush: v })}
+        end={(v) => change({ brush: v })}
+      />
+      <View style={s.row}>
+        <Button
+          style={s.fill}
+          label='Extract layer'
+          icon={Scissors}
+          disabled={!strokes.length}
+          onPress={() => process('cut')}
+        />
+        <Button
+          variant='primary'
+          style={s.fill}
+          label='Erase area'
+          icon={Eraser}
+          disabled={!strokes.length}
+          onPress={() => process('erase')}
+        />
+      </View>
+    </View>
+  )
+}

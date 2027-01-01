@@ -1,0 +1,48 @@
+{
+  "name": "@inkform/mobile",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "start": "react-native start",
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "typecheck": "tsc --noEmit",
+    "fmt:fix": "bun fmt src modules/inkform-engine/src App.tsx",
+    "lint:fix": "bun lint src modules/inkform-engine/src App.tsx --fix",
+    "test": "bun test src",
+    "test:coverage": "bun test src --coverage"
+  },
+  "dependencies": {
+    "@inkform/core": "workspace:*",
+    "@inkform/i18n": "workspace:*",
+    "@inkform/theme": "workspace:*",
+    "@react-native-community/slider": "^5.2.3",
+    "lucide-react-native": "1.90.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-image-picker": "^8.3.0",
+    "react-native-safe-area-context": "^5.5.2",
+    "react-native-share": "^12.3.1",
+    "react-native-svg": "^15.16.2"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "@babel/preset-env": "^7.25.3",
+    "@babel/runtime": "^7.25.0",
+    "@react-native-community/cli": "20.2.0",
+    "@react-native-community/cli-platform-android": "20.2.0",
+    "@react-native-community/cli-platform-ios": "20.2.0",
+    "@react-native/babel-preset": "0.88.2",
+    "@react-native/codegen": "0.88.2",
+    "@react-native/gradle-plugin": "0.88.2",
+    "@react-native/metro-config": "0.88.2",
+    "@react-native/typescript-config": "0.88.2",
+    "@types/bun": "catalog:",
+    "@types/react": "^19.2.0",
+    "hermes-compiler": "260318099.0.5",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "node": ">= 22.11.0"
+  }
+}

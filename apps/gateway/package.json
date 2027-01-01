@@ -1,0 +1,17 @@
+{
+  "name": "@inkform/gateway",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint:fix": "bun lint src --fix",
+    "fmt:fix": "bun fmt src",
+    "test:coverage": "bun test --coverage"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}
