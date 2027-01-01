@@ -38,12 +38,15 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'ios' && '["ios"]' || inputs.platform == 'android' && '["android"]' || '["android","ios"]') }}
-    runs-on: ${{ matrix.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.platform == 'ios' && 'xcode-27' || 'ubuntu-latest' }}
     timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Select Xcode 27.2
+        if: matrix.platform == 'ios'
+        run: bash scripts/release/select-xcode.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -80,6 +83,8 @@ jobs:
           if [ "$EXT" = aab ]; then
             jarsigner -verify "$RUNNER_TEMP/inkform.aab"
             keytool -printcert -jarfile "$RUNNER_TEMP/inkform.aab" | grep -F 'CN=Inkform Upload'
+          else
+            python3 ../../scripts/release/verify-ios-sdk.py "$RUNNER_TEMP/inkform.ipa"
           fi
       - uses: actions/upload-artifact@v4
         with:

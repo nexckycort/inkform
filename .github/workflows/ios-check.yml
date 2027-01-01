@@ -4,12 +4,14 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Select Xcode 27.2
+        run: bash scripts/release/select-xcode.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
