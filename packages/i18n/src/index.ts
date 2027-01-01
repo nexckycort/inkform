@@ -1,5 +1,6 @@
 export const en = {
   light: 'Light',
+  color: 'Color',
   layers: 'Layers',
   angle: 'Angle',
   brush: 'Brush',

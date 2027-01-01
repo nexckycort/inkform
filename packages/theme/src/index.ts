@@ -1,4 +1,7 @@
 export const palette = {
+  red: '#ff746d',
+  green: '#6fdb95',
+  blue: '#7caaff',
   mint: '#64efd1',
   bg: '#101113',
   faded: '#999da7',

@@ -1,5 +1,7 @@
 import {
   colors,
+  defaultLights,
+  editLayer,
   Layer,
   Light,
   replace,
@@ -18,6 +20,7 @@ import Eye from 'lucide-react-native/icons/eye'
 import EyeOff from 'lucide-react-native/icons/eye-off'
 import Layers3 from 'lucide-react-native/icons/layers-3'
 import Paintbrush from 'lucide-react-native/icons/paintbrush'
+import Palette from 'lucide-react-native/icons/palette'
 import Plus from 'lucide-react-native/icons/plus'
 import Power from 'lucide-react-native/icons/power'
 import Scissors from 'lucide-react-native/icons/scissors'
@@ -37,16 +40,19 @@ import {
 } from 'react-native'
 import { Button, Orb, Range, Title, mint, s } from '../components/ui'
 import { type Draft, useDraft } from './draft'
+import { LightPresets } from './light-presets'
+import { Targets, type Target } from './targets'
 
 export type Edits = {
   base: Scene
   draft: Draft
-  preview: (next: Scene) => void
+  preview: (next?: Scene) => void
   apply: (next: Scene, title: string) => void
   finish: () => void
 }
 export const tools = [
   { id: 'light', icon: Sun },
+  { id: 'color', icon: Palette },
   { id: 'layers', icon: Layers3 },
   { id: 'angle', icon: Box },
   { id: 'brush', icon: Brush },
@@ -101,125 +107,167 @@ export function Toolbar({
     </View>
   )
 }
-export function Lighting({ base, draft, preview, apply, finish }: Edits) {
+export function Lighting({
+  base,
+  draft,
+  preview,
+  apply,
+  finish,
+  all,
+  ...target
+}: Edits & Target & { all: () => void }) {
   const scene = useDraft(draft) ?? base
   const [index, select] = useState(0)
-  const light = scene.lights[index]!
-  const size = Math.min(120, useWindowDimensions().width * 0.29)
-  const update = (delta: Partial<Light>) => ({
-    ...scene,
-    lights: replace(scene.lights, index, delta),
-  })
+  const layer = scene.layers[target.selected]
+  const lights = layer?.lights ?? scene.lights
+  const light = lights[index]!
+  const size = Math.min(116, useWindowDimensions().width * 0.28)
+  const change = (next: Light[]) =>
+    layer
+      ? editLayer(scene, target.selected, { lights: next })
+      : { ...scene, lights: next }
+  const update = (delta: Partial<Light>) =>
+    change(replace(lights, index, delta))
   const set = (delta: Partial<Light>) =>
-    apply(update(delta), 'Light ' + (index + 1))
+    apply(
+      update(delta),
+      'Light ' +
+        (index + 1) +
+        (layer ? ' · Layer ' + (target.selected + 1) : ' · All')
+    )
   return (
     <View style={s.panel}>
       <Title
-        text={en.lighting}
-        reset={() =>
-          apply(
-            { ...scene, lights: scene.lights.map((l) => ({ ...l, power: 0 })) },
-            'Turn off lights'
-          )
+        text={
+          en.lighting + (layer ? ' · Layer ' + (target.selected + 1) : ' · All')
         }
+        reset={() => apply(change(defaultLights()), 'Reset lighting')}
       />
-      <View style={[s.row, { gap: 18 }]}>
-        <Orb
-          size={size}
-          light={light}
-          move={(x, y) => preview(update({ x, y, power: light.power || 0.5 }))}
-          end={finish}
+      <Targets {...target} scene={base} all={all} />
+      {(!layer || layer.visible) && (
+        <LightPresets
+          set={(pair, name) =>
+            apply(
+              change(pair),
+              name +
+                ' lighting' +
+                (layer ? ' · Layer ' + (target.selected + 1) : ' · All')
+            )
+          }
         />
-        <View style={[s.fill, { gap: 9 }]}>
-          <View style={s.row}>
-            {scene.lights.map((l, i) => (
-              <Pressable
-                key={i === 0 ? 'key' : 'fill'}
-                accessibilityLabel={'Light ' + (i + 1)}
-                onPress={() => select(i)}
-                style={[
-                  s.fill,
-                  s.button,
-                  {
-                    gap: 5,
-                    paddingHorizontal: 4,
-                    borderWidth: 1,
-                    borderColor: i === index ? mint : palette.track,
-                    backgroundColor:
-                      i === index ? palette.active : palette.button,
-                  },
-                ]}
-              >
-                <View
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 4,
-                    backgroundColor: l.power ? mint : palette.faded,
-                  }}
-                />
-                <Text
-                  style={[
-                    s.text,
-                    { fontSize: 12, color: i === index ? mint : palette.label },
-                  ]}
-                >
-                  Light {i + 1}
-                </Text>
-              </Pressable>
-            ))}
-            <Button
-              variant='icon'
-              label={light.power ? 'Turn off light' : 'Turn on light'}
-              icon={Power}
-              active={!!light.power}
-              onPress={() => set({ power: light.power ? 0 : 0.5 })}
-            />
-          </View>
-          <View style={s.spread}>
-            {colors.map((c, i) => {
-              const active = rgb(c).every((n, j) => n === light.color[j])
-              return (
+      )}
+      {layer && !layer.visible ? (
+        <Text style={s.small}>
+          Show the layer in Layers to edit its lighting.
+        </Text>
+      ) : (
+        <View style={[s.row, { gap: 13 }]}>
+          <Orb
+            size={size}
+            light={light}
+            move={(x, y) =>
+              preview(update({ x, y, power: light.power || 0.5 }))
+            }
+            end={finish}
+          />
+          <View style={[s.fill, { gap: 9 }]}>
+            <View style={s.row}>
+              {lights.map((l, i) => (
                 <Pressable
-                  key={c}
-                  hitSlop={3}
-                  accessibilityLabel={
-                    ['White', 'Amber', 'Coral', 'Lilac', 'Blue', 'Turquoise'][i]
-                  }
-                  onPress={() =>
-                    set({ color: rgb(c), power: light.power || 0.55 })
-                  }
+                  key={i === 0 ? 'key' : 'fill'}
+                  accessibilityRole='button'
+                  accessibilityState={{ selected: i === index }}
+                  accessibilityLabel={'Light ' + (i + 1)}
+                  onPress={() => select(i)}
                   style={[
-                    s.center,
+                    s.fill,
+                    s.button,
                     {
-                      width: 28,
-                      height: 28,
-                      borderRadius: 14,
-                      borderWidth: 1.5,
-                      borderColor: active ? mint : 'transparent',
+                      gap: 5,
+                      paddingHorizontal: 4,
+                      borderWidth: 1,
+                      borderColor: i === index ? mint : palette.track,
+                      backgroundColor:
+                        i === index ? palette.active : palette.button,
                     },
                   ]}
                 >
                   <View
                     style={{
-                      width: 20,
-                      height: 20,
-                      borderRadius: 10,
-                      backgroundColor: c,
+                      width: 6,
+                      height: 6,
+                      borderRadius: 4,
+                      backgroundColor: l.power ? mint : palette.faded,
                     }}
                   />
+                  <Text
+                    style={[
+                      s.text,
+                      {
+                        fontSize: 12,
+                        color: i === index ? mint : palette.label,
+                      },
+                    ]}
+                  >
+                    Light {i + 1}
+                  </Text>
                 </Pressable>
-              )
-            })}
+              ))}
+              <Button
+                variant='icon'
+                label={light.power ? 'Turn off light' : 'Turn on light'}
+                icon={Power}
+                active={!!light.power}
+                onPress={() => set({ power: light.power ? 0 : 0.5 })}
+              />
+            </View>
+            <View style={s.spread}>
+              {colors.map((c, i) => {
+                const active = rgb(c).every((n, j) => n === light.color[j])
+                return (
+                  <Pressable
+                    key={c}
+                    hitSlop={3}
+                    accessibilityLabel={
+                      ['White', 'Amber', 'Coral', 'Lilac', 'Blue', 'Turquoise'][
+                        i
+                      ]
+                    }
+                    onPress={() =>
+                      set({ color: rgb(c), power: light.power || 0.55 })
+                    }
+                    style={[
+                      s.center,
+                      {
+                        width: 28,
+                        height: 28,
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: active ? mint : 'transparent',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 10,
+                        backgroundColor: c,
+                      }}
+                    />
+                  </Pressable>
+                )
+              })}
+            </View>
+            <Range
+              label={en.intensity}
+              value={light.power}
+              update={(power) => preview(update({ power }))}
+              end={(power) => set({ power })}
+            />
           </View>
-          <Range
-            label={en.intensity}
-            value={light.power}
-            update={(power) => preview(update({ power }))}
-            end={(power) => set({ power })}
-          />
         </View>
-      </View>
+      )}
     </View>
   )
 }

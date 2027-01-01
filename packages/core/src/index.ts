@@ -1,4 +1,19 @@
-export type Light = { x: number; y: number; power: number; color: number[] }
+import {
+  defaultLights,
+  neutralGrade,
+  type Grade,
+  type Light,
+} from './adjustments.ts'
+export {
+  colors,
+  defaultLights,
+  neutralGrade,
+  rgb,
+  linear,
+  type Grade,
+  type Channel,
+  type Light,
+} from './adjustments.ts'
 export type Layer = {
   name: string
   file: string
@@ -8,6 +23,8 @@ export type Layer = {
   y: number
   scale: number
   rotation: number
+  grade: Grade
+  lights: Light[]
 }
 export type ImageFile = { file: string; width: number; height: number }
 export type Scene = {
@@ -21,17 +38,7 @@ export type Scene = {
 }
 export type Stroke = { points: number[][]; size: number; restore: boolean }
 export type Entry = { title: string; scene: Scene }
-export type Studio = { version: 1; entries: Entry[]; index: number }
-export const colors = [
-  '#ffffff',
-  '#ffca85',
-  '#ff796b',
-  '#e994f5',
-  '#88abff',
-  '#57e7dc',
-] as const
-export const rgb = (hex: string) =>
-  [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+export type Studio = { version: 2; entries: Entry[]; index: number }
 export const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(v, b))
 export const layer = (file: string, name = 'Original'): Layer => ({
@@ -43,6 +50,8 @@ export const layer = (file: string, name = 'Original'): Layer => ({
   y: 0,
   scale: 1,
   rotation: 0,
+  grade: neutralGrade(),
+  lights: defaultLights(),
 })
 export function scene(image: ImageFile): Scene {
   return {
@@ -52,14 +61,11 @@ export function scene(image: ImageFile): Scene {
     angle: [0, 0],
     contrast: 0,
     style: 'original',
-    lights: [
-      { x: -0.56, y: -0.52, power: 0, color: rgb(colors[0]) },
-      { x: 0.7, y: 0.36, power: 0, color: rgb(colors[5]) },
-    ],
+    lights: defaultLights(),
   }
 }
 export const initial = (image: ImageFile): Studio => ({
-  version: 1,
+  version: 2,
   index: 0,
   entries: [{ title: 'Original', scene: scene(image) }],
 })
@@ -82,11 +88,19 @@ export function commit(state: Studio, next: Scene, title: string): Studio {
     { title, scene: next },
   ]
   if (entries.length > 60) entries.splice(1, 1)
-  return { version: 1, entries, index: entries.length - 1 }
+  return { version: 2, entries, index: entries.length - 1 }
 }
 export function replace<T>(arr: T[], i: number, delta: Partial<T>) {
   return arr.map((it, j) => (j === i ? { ...it, ...delta } : it))
 }
+export function editLayer(
+  base: Scene,
+  index: number,
+  patch: Partial<Layer>
+): Scene {
+  return { ...base, layers: replace(base.layers, index, patch) }
+}
+
 export function flatten(
   s: Scene,
   files: readonly Pick<Layer, 'name' | 'file'>[]

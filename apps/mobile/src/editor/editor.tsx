@@ -32,6 +32,7 @@ import {
 } from 'react-native'
 import { exportPNG, pick, run } from '../../modules/inkform-engine/src'
 import { Button, Logo, mint, s } from '../components/ui'
+import { ColorPanel } from './color-panel'
 import { createDraft } from './draft'
 import { Generate } from './generate'
 import Stage from './stage'
@@ -60,7 +61,12 @@ export default function Editor({
   const [tool, choose] = useState<Tool>('light')
   const [busy, setBusy] = useState('')
   const [history, showHistory] = useState(false)
-  const [selected, select] = useState(0)
+  const [selected, setSelected] = useState(0)
+  const [globalLight, setGlobalLight] = useState(true)
+  function select(next: number) {
+    setSelected(next)
+    setGlobalLight(false)
+  }
   const [brush, paint] = useState(cleanBrush)
   const [draft] = useState(createDraft)
   const preview = draft.update
@@ -98,7 +104,11 @@ export default function Editor({
             ? 'Move layer'
             : tool === 'angle'
               ? 'Perspective'
-              : 'Lighting'
+              : tool === 'color'
+                ? 'Layer color'
+                : globalLight
+                  ? 'Lighting · All'
+                  : 'Lighting · Layer ' + (index + 1)
         )
     },
   }
@@ -117,6 +127,7 @@ export default function Editor({
     setProject(next)
     paint(cleanBrush)
     select(0)
+    setGlobalLight(true)
     choose('light')
   }
   function importFile(add = false) {
@@ -194,7 +205,23 @@ export default function Editor({
     })
   }
   const panels = {
-    light: <Lighting {...edits} />,
+    light: (
+      <Lighting
+        {...edits}
+        root={root}
+        selected={globalLight ? -1 : index}
+        selectLayer={select}
+        all={() => setGlobalLight(true)}
+      />
+    ),
+    color: (
+      <ColorPanel
+        {...edits}
+        root={root}
+        selected={index}
+        selectLayer={select}
+      />
+    ),
     angle: <Angle {...edits} />,
     style: <Looks {...edits} />,
     layers: (
@@ -305,6 +332,7 @@ export default function Editor({
             tool={tool}
             choose={(next) => {
               preview()
+              if (next === 'color') setGlobalLight(false)
               choose(next)
             }}
           />

@@ -203,7 +203,9 @@ export function Range({
           },
         ]}
       >
-        {Math.round(value * factor)}
+        {factor === 2
+          ? (value * factor).toFixed(1)
+          : Math.round(value * factor)}
         {unit}
       </Text>
     </View>

@@ -1,4 +1,4 @@
-use super::{file, Result};
+use super::{color::Grade, file, Result};
 use image::{imageops, Rgba, RgbaImage};
 use serde::Deserialize;
 use std::{
@@ -17,8 +17,12 @@ pub struct Layer {
     y: f32,
     scale: f32,
     rotation: f32,
+    #[serde(default)]
+    grade: Grade,
+    #[serde(default)]
+    lights: Vec<Light>,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, PartialEq)]
 struct Light {
     x: f32,
     y: f32,
@@ -118,6 +122,67 @@ impl Lighting {
         }
     }
 }
+struct LayerLights {
+    lamps: Vec<([f32; 3], [f32; 3], f32)>,
+    radius: u32,
+}
+
+impl LayerLights {
+    fn new(lights: &[Light], src: &RgbaImage) -> Option<Self> {
+        let lamps: Vec<_> = lights
+            .iter()
+            .take(2)
+            .filter(|l| l.power > 0.)
+            .map(|l| {
+                let z = (1. - l.x * l.x - l.y * l.y).max(0.).sqrt();
+                ([l.x, l.y, z], l.color, l.power)
+            })
+            .collect();
+        if lamps.is_empty() {
+            return None;
+        }
+        Some(Self {
+            lamps,
+            radius: (src.width().max(src.height()) / 160).max(1),
+        })
+    }
+
+    #[inline]
+    fn apply(&self, src: &RgbaImage, sx: f32, sy: f32, p: &mut Rgba<u8>) {
+        let (w, h) = src.dimensions();
+        let x = (sx as u32).min(w - 1);
+        let y = (sy as u32).min(h - 1);
+        let at = |u, v| {
+            let px = src.get_pixel(u, v);
+            luma(px) * (px[3] as f32 / 255.)
+        };
+        let r = self.radius;
+        let gx = at((x + r).min(w - 1), y) - at(x.saturating_sub(r), y);
+        let gy = at(x, (y + r).min(h - 1)) - at(x, y.saturating_sub(r));
+        let relief = Relief::at(
+            2. * sx / w as f32 - 1.,
+            2. * sy / h as f32 - 1.,
+            gx,
+            gy,
+            luma(p),
+        );
+        let strength = 48. + 0.42 * luma(p);
+        let mut channels = [p[0] as f32, p[1] as f32, p[2] as f32];
+        for &([dx, dy, z], color, power) in &self.lamps {
+            let incidence = (dx * relief.dx + dy * relief.dy + 0.46 * z + 0.16).clamp(-0.55, 1.);
+            for i in 0..3 {
+                channels[i] += power
+                    * strength
+                    * ((incidence - 0.19) * color[i]
+                        - (1. - color[i]) * (0.32 + incidence.max(0.) * 0.85));
+            }
+        }
+        for (out, v) in p.0.iter_mut().zip(channels) {
+            *out = (v + 0.5) as u8;
+        }
+    }
+}
+
 impl Scene {
     pub fn dimensions(&self, limit: u32) -> Result<(u32, u32)> {
         if self.width.min(self.height) == 0
@@ -217,7 +282,9 @@ impl Scene {
                 && layer.x == 0.
                 && layer.y == 0.
                 && src.dimensions() == (w, h);
-            if identity && layer.opacity == 1. {
+            let grade = layer.grade.transform();
+            let local = LayerLights::new(&layer.lights, &src);
+            if identity && layer.opacity == 1. && grade.is_none() && local.is_none() {
                 imageops::overlay(&mut output, &*src, 0, 0);
                 continue;
             }
@@ -236,7 +303,7 @@ impl Scene {
                 if sx < 0. || sy < 0. || sx >= sw || sy >= sh {
                     continue;
                 }
-                let p = if draft {
+                let mut p = if draft || identity {
                     *src.get_pixel(sx as u32, sy as u32)
                 } else {
                     imageops::interpolate_bilinear(
@@ -246,6 +313,15 @@ impl Scene {
                     )
                     .unwrap()
                 };
+                if p[3] == 0 {
+                    continue;
+                }
+                if let Some(transform) = &grade {
+                    transform.apply(&mut p);
+                }
+                if let Some(lighting) = &local {
+                    lighting.apply(&src, sx, sy, &mut p);
+                }
                 let a = p[3] as f32 * opacity;
                 for i in 0..3 {
                     dst[i] = (dst[i] as f32 * (1. - a) + p[i] as f32 * a + 0.5) as u8

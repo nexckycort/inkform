@@ -7,12 +7,28 @@ Inkform is a mobile tattoo editor for Android and iOS. Combine up to twelve imag
 1. Choose **Import → Gallery** to start with a background. Import replaces the current project and its history, so export a PNG first if you want to keep the result.
 2. Choose **Layers → Add** for each additional illustration. Transparent PNGs let lower layers show through. The gallery can supply your own images. The bundled artwork is optional.
 3. Select a layer, drag it on the canvas, then adjust its scale, rotation or opacity. Use the eye icon to check each element in isolation. Raise and lower change the stacking order.
-4. Choose **Light** to position two colored lights and adjust their strengths. **Style** offers contrast, graphite, black and stencil treatments. Hold the comparison control to see the original background.
+4. Choose **Light** to position two colored lights for the whole composition or for a single layer. Choose **Color** to adjust that layer independently. **Style** offers contrast, graphite, black and stencil treatments. Hold the comparison control to see the original background.
 5. **Export** opens the system share sheet with a PNG at project resolution. Imported images are normalized to a maximum long edge of 3072 pixels. One project is saved locally with up to 60 history entries.
 
 **Split** separates the visible composition by tone into ink, shadows and color. Use the brush to isolate or erase a manually painted region. Both operations merge visible layers first. History retains the previous editable composition.
 
-The local lighting effect estimates relief from luminance. Perspective transforms a 2D plane. Color controls apply to the whole composition. Individual layer color curves, semantic segmentation and reconstruction of hidden surfaces are outside the current feature set.
+The local lighting effect estimates relief from luminance. Perspective transforms a 2D plane. Semantic segmentation and reconstruction of hidden surfaces are outside the current feature set.
+
+## Light and color
+
+Use **Light → All** for the final composition or tap a numbered thumbnail to work on one layer. Studio, Split, Neon and Dusk each set up two lights. Pick Light 1 or Light 2, drag the sphere to change its direction and adjust its color and intensity. The power button switches off one light. Reset clears both lights on the selected target. Layer lights move with their source image. Global lighting runs after the layers have been combined.
+
+**Color** edits the selected layer. Its three tabs provide the following adjustments.
+
+| Tab | Controls |
+| --- | --- |
+| Balance | Temperature, green-to-magenta tint and saturation |
+| Tone | Exposure from −2 to +2 EV, contrast and hue rotation up to 180° in either direction |
+| Curves | RGB master curve and individual red, green and blue curves. Drag the three points vertically to adjust shadows, midtones and highlights. Linear resets one channel. |
+
+Hold the eye in the Color panel to bypass only the current layer's color correction. Reset clears that layer's color settings while retaining its lights. Global monochrome styles can suppress layer colors. Use **Style → Original** to see them.
+
+Version 2 project files store grading and light settings on each layer. Opening a version 1 project adds neutral adjustments to each history entry. Saving upgrades the file. Earlier releases cannot edit the upgraded file.
 
 ## Get started
 

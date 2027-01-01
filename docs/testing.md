@@ -23,6 +23,13 @@ Bun covers project validation, history, draft subscriptions, dependency cycles o
 6. Export the composition. Confirm the share sheet appears and cancel without sending. Save a local copy to check its dimensions when available.
 7. Check gallery cancellation. For the optional gateway use a private test account and explicit generation.
 
+## Layer adjustments
+
+- Start with a version 1 composition. Reopen it after upgrading and check the history, transparency, transforms and existing global lights.
+- In Light, reset All, then apply Split to a single cutout. Move each light and verify pixels outside the cutout remain unchanged. Switch to a second layer and apply a different preset.
+- In Color, change temperature, tint, saturation, exposure, contrast and hue. Drag a curve midpoint on the red channel. Verify the eye control bypasses grading only while held. Undo the curve change and redo it.
+- Reopen the project and export it. The native tests compare a layered preview against a decoded PNG and cover partial alpha, hidden layers, and cache invalidation after local light edits.
+
 ## Verification scope
 
 Android release testing covered the editor on an API 37 emulator and multi-image composition on a physical Android 14 phone. The English release was also installed and opened on the emulator. Debug development encountered a Metro connectivity issue on the emulator. The standalone release includes its JavaScript bundle.

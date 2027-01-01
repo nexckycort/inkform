@@ -1,4 +1,5 @@
 mod bridge;
+mod color;
 mod render;
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use render::Scene;
