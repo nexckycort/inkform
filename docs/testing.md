@@ -30,8 +30,21 @@ Bun covers project validation, history, draft subscriptions, dependency cycles o
 - In Color, change temperature, tint, saturation, exposure, contrast and hue. Drag a curve midpoint on the red channel. Verify the eye control bypasses grading only while held. Undo the curve change and redo it.
 - Reopen the project and export it. The native tests compare a layered preview against a decoded PNG and cover partial alpha, hidden layers, and cache invalidation after local light edits.
 
+## Stencil and transfer checks
+
+1. Open an existing version 2 project with the original stencil. Confirm it opens as Classic and preserves history. Switch to Stencil and compare Fine, Bold and Portrait. Drag each control and check that undo returns to the previous value.
+2. In Layers, try the design on a photo. Duplicate, reflect, reposition and center the copy. Undo back to the original editable layers. Verify that canceling the picker changes nothing.
+3. Save a diameter by holding a brush shortcut. Switch tools, return to Brush and recall it.
+4. In Print PDF, set a 35 cm width for the 1024 × 1536 sample with full margins. Expect a 35 × 52.5 cm image, 74 ppi warning and four A4 sheets. Toggle mirror. Switch to inches and back. Confirm the layout stays fixed. Share locally and cancel.
+5. Trim a white 200 × 300 canvas with a 100 × 200 mark. At 12 cm wide, expect a 24 cm height. Return to the full canvas and expect 18 cm. The Rust tests cover trimming, empty ink bounds, invalid crops, orientation, page limits and image reuse.
+6. For printer acceptance, measure the calibration bar and check that adjacent transfer sheets line up. Check for lost fine lines and excessive shading on thermal paper.
+
 ## Verification scope
 
 Android release testing covered the editor on an API 37 emulator and multi-image composition on a physical Android 14 phone. The English release was also installed and opened on the emulator. Debug development encountered a Metro connectivity issue on the emulator. The standalone release includes its JavaScript bundle.
 
 The iOS production JavaScript bundle and ARM64 Rust static libraries for device and simulator were built. Both archives expose `ink_command`, `ink_draw` and `ink_free`. A macOS runner built the signed IPA with EAS. The archive contains cc.evuo.inkform version 1.0, build 1. Physical iOS testing and live model generation remain unverified.
+
+The January 2027 stencil update was checked in a release build on the Android API 37 emulator. The walkthrough covered portrait conversion, gallery placement, mirroring, duplication, undo, brush shortcut replacement, trimming, inch conversion and the system PDF share sheet. Opening export from Brush originally exposed its slider through the print controls. The native modal isolates touch input and the retest changed the measured artwork dimensions while leaving Brush untouched.
+
+A four-page 35 × 52.5 cm A4 PDF was inspected with Poppler. The 50 mm guide spanned 50.1 mm including stroke edges at 254 dpi. This is a digital scale check. Physical thermal output remains unverified. For this update the iOS JavaScript bundle and ARM64 device and simulator static libraries were built, with full iOS app testing pending.
