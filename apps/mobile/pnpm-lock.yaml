@@ -26,6 +26,9 @@ importers:
       '@inkform/theme':
         specifier: workspace:*
         version: link:../../packages/theme
+      '@nexckycort/nexo':
+        specifier: ^0.1.1
+        version: 0.1.1(react@19.3.0)
       '@react-native-community/slider':
         specifier: ^5.2.3
         version: 5.2.3
@@ -726,6 +729,14 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@nexckycort/nexo@0.1.1':
+    resolution: {integrity: sha512-0a7COyj4Fu7oAak1/9YbcvePtxq8xh/wCvV7FdE6i+ZcGkkDsIhbuE3oJmHthnOyJg5Rlm/xXCGy0EZzxcNGsQ==}
+    peerDependencies:
+      react: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@nodable/entities@3.1.0':
     resolution: {integrity: sha512-LsS/DjHr+uDM647Gru/cA8+J3a3HfhttwCKLyuoyN7yXTFCxKBtSgMQBvrW9yNPa2/zDRUNuGPaH5QUFoa4arQ==}
@@ -3137,6 +3148,10 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
+
+  '@nexckycort/nexo@0.1.1(react@19.3.0)':
+    optionalDependencies:
+      react: 19.3.0
 
   '@nodable/entities@3.1.0': {}
 

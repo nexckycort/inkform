@@ -21,7 +21,7 @@ Bun covers project validation, history, draft subscriptions, offline enlargement
 4. In Angle, swap Left and Right and drag the sphere and canvas. Check that highlights and shadows change sides while the artwork stays fixed. Repeat on a single layer, then apply a stencil. Reopen the app and inspect history.
 5. Split by tone. Paint a selection, restore part of it, extract a layer and move it. Verify that pixels outside the selection are preserved.
 6. Export the composition. Confirm the share sheet appears and cancel without sending. Save a local copy to check its dimensions when available.
-7. Check gallery cancellation. Choose Studio → Upscale on a layered 1024 × 1536 design. Cancel and confirm the canvas is unchanged. Repeat and accept. Expect one 2048 × 3072 layer. Undo to recover the editable layers. Verify the release APK omits the Internet permission.
+7. Check gallery cancellation. Choose Studio → Upscale on a layered 1024 × 1536 design. Cancel and confirm the canvas is unchanged. Repeat and accept. Expect one 2048 × 3072 layer. Undo to recover the editable layers.
 
 ## Layer adjustments
 
@@ -91,3 +91,12 @@ These are targets for a field trial. Report the sample size and failures next to
 The Rust release suite executes the embedded model on the sample artwork, including a preexisting mask with hidden and partially visible pixels. It compares source bytes, mask dimensions and preview dimensions. It also checks that blank and hidden inputs create no files.
 
 The signed Android release was installed over the offline editor on the API 37 emulator. The existing photo, design and text layers reopened. AI cutout produced a mask on the photo, undo disabled Clear mask and redo restored it. A Reveal stroke created a separate history entry. Undoing both edits restored all three original layers. Both APK and AAB contained identical model bytes in the ARM64 and x86_64 engine libraries. The APK had no Internet permission. The unsigned Xcode release job built the iOS app and checked its executable, embedded bundle and license. Physical iOS inference remains untested.
+
+## Error reports and feedback
+
+1. Build a release with a development key, `NEXO_KEY=pk_dev_… ./gradlew assembleRelease`. Open Studio and check that Help and feedback appears. Build without the key and check that it does not.
+2. Send a suggestion online, then a problem report in airplane mode. Expect the queued message to arrive in Nexo after reconnecting.
+3. Cause a failure and find it in the development environment of Nexo with its area, version, build number and device. Check that it contains no file locations or client details.
+4. Turn off error reports, restart the app and check that the choice remains and that another failure is not sent.
+
+Bun tests run the installed SDK and check the requests, the limit per failure, recovery of pending reports and the saved choice.

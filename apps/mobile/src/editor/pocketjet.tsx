@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { NativeModules, PermissionsAndroid, Platform, View } from 'react-native'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, s } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Alert, Text, useLocale } from '../locale'
 
 type Device = { name: string; address: string }
@@ -52,7 +53,8 @@ export function PocketJet({
       const { path } = await run('export', { scene, print: options })
       await NativeModules.InkPocketJet.send(path, device.address)
       Alert.alert('Bluetooth', 'Data sent. Check the printed sheet.')
-    } catch {
+    } catch (e) {
+      reportError('pocketjet', e)
       Alert.alert(
         'Bluetooth',
         'Could not complete the transfer. Check the printer before retrying.'

@@ -10,7 +10,7 @@ Run **iOS build check** manually in GitHub Actions to link an unsigned release a
 
 ## Build and distribute
 
-Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.
+Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. The build stops if the repository variable `NEXO_KEY` is missing or its value does not end up in the JavaScript bundle. Builds and uploads are also recorded in [Nexo](adr/0002-error-reports-and-feedback.md). Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.
 
 For internal testing only, select Android and enable both submission and **Limit Google Play submission to internal testing**. This leaves the production track untouched.
 

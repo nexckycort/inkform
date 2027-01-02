@@ -16,6 +16,7 @@ import {
 } from 'react-native'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, Range, s } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Text } from '../locale'
 import {
   bodies,
@@ -51,7 +52,8 @@ function Session({ scene, retry }: { scene: Scene; retry: () => void }) {
       .then((result) => {
         if (active) loaded(result)
       })
-      .catch(() => {
+      .catch((e) => {
+        reportError('body-preview', e)
         if (active) loaded(null)
       })
     return () => {

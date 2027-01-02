@@ -23,8 +23,10 @@ import {
   StyleSheet,
   View,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, mint, s, Title } from '../components/ui'
+import { HelpGroup } from '../diagnostics/help-group'
 import { Alert, Pressable, Text, useLocale } from '../locale'
 
 export async function keepCanvas(project: Studio, name: string) {
@@ -79,6 +81,7 @@ export function StudioMenu({
   scene: Scene
 }) {
   const { locale, setLocale, t } = useLocale()
+  const insets = useSafeAreaInsets()
   const size = upscaleSize(scene)
   useEffect(() => {
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -125,7 +128,7 @@ export function StudioMenu({
             backgroundColor: palette.sheet,
             borderTopLeftRadius: 22,
             borderTopRightRadius: 22,
-            paddingBottom: 16,
+            paddingBottom: Math.max(insets.bottom, 16),
           },
         ]}
       >
@@ -211,6 +214,7 @@ export function StudioMenu({
               onPress={() => void setLocale('es')}
             />
           </View>
+          <HelpGroup />
         </ScrollView>
       </View>
     </View>

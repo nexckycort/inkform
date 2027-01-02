@@ -1,6 +1,7 @@
 const { join } = require('node:path')
 const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config')
 module.exports = mergeConfig(getDefaultConfig(__dirname), {
+  cacheVersion: process.env.NEXO_KEY ?? 'no-nexo-key',
   maxWorkers: 3,
   resolver: {
     nodeModulesPaths: [join(__dirname, 'node_modules')],

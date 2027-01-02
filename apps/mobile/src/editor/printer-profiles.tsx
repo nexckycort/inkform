@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NativeModules, ScrollView, View } from 'react-native'
 import { Button, s } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Alert, Text, TextInput, useLocale } from '../locale'
 import { type Printer, printer, readPrinters } from './calibration'
 
@@ -24,7 +25,8 @@ export function PrinterProfiles({
       try {
         const saved = readPrinters(await NativeModules.InkOutput.printers())
         if (active) setItems(saved)
-      } catch {
+      } catch (e) {
+        reportError('printer-profiles', e)
         if (active) setFailed(true)
       } finally {
         if (active) setBusy(false)
@@ -42,7 +44,8 @@ export function PrinterProfiles({
       setItems(next)
       select(choice)
       edit(false)
-    } catch {
+    } catch (e) {
+      reportError('printer-profiles', e)
       Alert.alert('Printer calibration', 'Could not save printer profiles.')
     } finally {
       setBusy(false)
