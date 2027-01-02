@@ -98,7 +98,15 @@ The signed Android release was installed over the offline editor on the API 37 e
 2. Send a suggestion online, then a problem report in airplane mode. Expect the queued message to arrive in Nexo after reconnecting.
 3. Cause a failure and find it in the development environment of Nexo with its area, version, build number and device. Check that it contains no file locations or client details.
 4. Turn off error reports, restart the app and check that the choice remains and that another failure is not sent.
-
 5. End the process with `adb shell kill -SEGV <pid>` on an emulator with root. Open the app again and expect a `SIGSEGV` report with its build and stack. Repeat with error reports off and expect none.
 
 The SDK repository tests the crash recorder. Bun tests run the installed SDK and check the requests, the limit per failure, recovery of pending reports and the saved choice.
+
+## Skin, fill, elements and turntable
+
+1. Place a design over a photo of a clothed person. Run Wrap → Skin → Keep on skin. Check that ink leaves clothes, hair and background. Move the design and confirm the mask stays with the photo. Undo and redo, clear the mask, then reopen and export.
+2. Run Layer options → Separate and rebuild background. Hide the subject and inspect the fill. Separate a flash sheet and check that each unconnected mark becomes a layer.
+3. In Brush → Select, paint across part of a line on plain paper and fill it. The paper must stay clean around the cut. Repeat on skin.
+4. In 3D body preview, try each body and skin tone, move the design around the body and share the video. Check for a full turn without banding.
+
+On January 2, 2027 this walkthrough ran in a release build on an Android 13 x86_64 emulator in English, with a partial check in Spanish. The APK requests no Internet permission. Keep on skin took under one second on that host. The 48-frame video took about two seconds. The emulated camera confirmed placement, angle, loss on a repeating pattern and the shared photo. The shared photo previously lost the aspect correction of the camera image. Tilt was checked only with synthetic frames, where C and Kotlin gave identical poses. Physical phones, iOS and low-end timing remain untested.

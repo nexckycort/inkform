@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test'
 import { commit, initial } from '@inkform/core'
-import { videoPlan } from '../../modules/inkform-engine/src/timelapse'
+import {
+  turntablePlan,
+  videoPlan,
+} from '../../modules/inkform-engine/src/timelapse'
+import { profile } from './body-mesh'
 import { replayFrames } from './replay'
 
 test('replay follows the saved editing branch without changing undo or redo', () => {
@@ -77,4 +81,25 @@ test('video alignment stays within the encoder limit for odd canvas sizes', () =
   const plan = videoPlan([scene, scene])
   expect([plan.width, plan.height]).toEqual([720, 128])
   expect(plan.frames[0]).toMatchObject({ w: 720, h: 47 })
+})
+
+test('a turntable makes one full turn without repeating the first frame', () => {
+  const plan = turntablePlan({
+    rings: profile('Neck'),
+    image: 'turntable-1.png',
+    rotation: 30,
+    around: 0,
+    coverage: 0.5,
+    height: 0.5,
+    vertical: 0.5,
+    opacity: 1,
+    skin: [1, 2, 3],
+    backdrop: [0, 0, 0],
+  })
+  expect(plan.width % 16 || plan.height % 16).toBe(0)
+  const angles = plan.frames.map((frame) => frame.body.rotation)
+  const turn = angles[1] - angles[0]
+  expect(angles[0]).toBe(30)
+  expect(angles.at(-1)! + turn).toBeCloseTo(390)
+  expect(plan.frames.at(-1)!.timeMs).toBeLessThan(plan.endMs)
 })

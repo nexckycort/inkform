@@ -3,6 +3,7 @@ import {
   editLayer,
   layer,
   removeMask,
+  replaceSource,
   addDrawing,
   type BrushPreset,
   type Scene,
@@ -13,6 +14,7 @@ import Eraser from 'lucide-react-native/icons/eraser'
 import Paintbrush from 'lucide-react-native/icons/paintbrush'
 import Scan from 'lucide-react-native/icons/scan'
 import Scissors from 'lucide-react-native/icons/scissors'
+import Sparkles from 'lucide-react-native/icons/sparkles'
 import Undo2 from 'lucide-react-native/icons/undo-2'
 import { useRef } from 'react'
 import { ScrollView, View } from 'react-native'
@@ -62,6 +64,7 @@ const titles = {
   keep: 'Keep object',
   mask: 'Apply mask',
   paint: 'New drawing',
+  fill: 'Fill area',
 }
 const swatches = [
   palette.black,
@@ -113,6 +116,8 @@ export function BrushTools({
         if (action === 'paint') {
           apply(addDrawing(base, layer(file, 'Drawing')), title)
           select(base.layers.length)
+        } else if (action === 'fill') {
+          apply(replaceSource(base, index, file), title)
         } else {
           apply(editLayer(base, index, { mask: file }), title)
         }
@@ -301,6 +306,14 @@ export function BrushTools({
             ))}
           </ScrollView>
         </>
+      )}
+      {!draw && !mask && (
+        <Button
+          label='Fill from surroundings'
+          icon={Sparkles}
+          disabled={!ready || !selected.visible}
+          onPress={() => save('fill')}
+        />
       )}
       {!draw && !mask && (
         <View style={s.row}>

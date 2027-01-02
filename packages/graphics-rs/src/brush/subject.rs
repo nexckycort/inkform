@@ -42,15 +42,20 @@ fn input(source: &RgbaImage) -> Result<(RgbaImage, Value)> {
     Ok((guide, tensor))
 }
 
+pub(super) fn threads() -> Arc<ThreadPool> {
+    static THREADS: OnceLock<Arc<ThreadPool>> = OnceLock::new();
+    THREADS
+        .get_or_init(|| Arc::new(ThreadPool::with_num_threads(3)))
+        .clone()
+}
+
 fn predict(input: Value) -> Result<Vec<f32>> {
     static MODEL: OnceLock<Option<Model>> = OnceLock::new();
-    static THREADS: OnceLock<Arc<ThreadPool>> = OnceLock::new();
     let model = MODEL
         .get_or_init(|| Model::load_static_slice(include_bytes!("../../models/u2netp.onnx")).ok())
         .as_ref()
         .ok_or(UNAVAILABLE)?;
-    let threads = THREADS.get_or_init(|| Arc::new(ThreadPool::with_num_threads(3)));
-    let opts = RunOptions::default().with_thread_pool(Some(threads.clone()));
+    let opts = RunOptions::default().with_thread_pool(Some(threads()));
     let output = model
         .run_one(input.into(), Some(opts))
         .map_err(|_| UNAVAILABLE)?;
@@ -70,14 +75,15 @@ fn predict(input: Value) -> Result<Vec<f32>> {
 }
 
 // Joint bilateral interpolation favors samples on the same side of a color edge.
-fn matte(guide: &RgbaImage, scores: &[f32], x: f32, y: f32, pixel: [u8; 4]) -> u8 {
+pub(super) fn matte(guide: &RgbaImage, scores: &[f32], x: f32, y: f32, pixel: [u8; 4]) -> u8 {
+    let edge = guide.width();
     let cx = x.round() as u32;
     let cy = y.round() as u32;
-    let center = scores[(cy * EDGE + cx) as usize];
+    let center = scores[(cy * edge + cx) as usize];
     let mut sum = 0.;
     let mut total = 0.;
-    for v in cy.saturating_sub(1)..=(cy + 1).min(EDGE - 1) {
-        for u in cx.saturating_sub(1)..=(cx + 1).min(EDGE - 1) {
+    for v in cy.saturating_sub(1)..=(cy + 1).min(edge - 1) {
+        for u in cx.saturating_sub(1)..=(cx + 1).min(edge - 1) {
             let p = guide[(u, v)];
             let mut diff = 0.;
             for c in 0..3 {
@@ -87,7 +93,7 @@ fn matte(guide: &RgbaImage, scores: &[f32], x: f32, y: f32, pixel: [u8; 4]) -> u
             let spatial = (x - u as f32).powi(2) + (y - v as f32).powi(2);
             let weight = 1. / ((0.25 + spatial).powi(2) * (1800. + diff));
             total += weight;
-            sum += weight * scores[(v * EDGE + u) as usize];
+            sum += weight * scores[(v * edge + u) as usize];
         }
     }
     let value = 0.9 * sum / total + 0.1 * center;

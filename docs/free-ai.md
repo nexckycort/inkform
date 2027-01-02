@@ -1,5 +1,7 @@
 # Offline AI for Inkform
 
+Update, January 2, 2027: Selfie Multiclass now ships for still photos in an 8-bit form of 4.2 MB. See [skin, fill and separation](skin-and-rebuild.md). The review below predates that work.
+
 Keep [U²-NetP for subject cutout](local-cutout.md). For tattoo placement, test **MediaPipe Selfie Multiclass on a still photo** first. Intersect body-skin confidence with the user’s selection and allow brush corrections. The smaller binary Selfie model includes clothes. For [live preview](live.md), keep local patch tracking and test Pose Lite as an optional hint when enough of the body is visible.
 
 Local inference needs no API account or per-image server payment. Budget for app size, native integration, device testing, memory, battery and time spent correcting mistakes. The figures below come from publishers or the checked-in asset. No Inkform device benchmarks were run for this review. File sizes exclude runtimes and working memory.

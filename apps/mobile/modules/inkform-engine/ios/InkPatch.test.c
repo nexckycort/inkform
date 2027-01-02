@@ -62,3 +62,48 @@ int checkPose(void) {
   }
   return 0;
 }
+
+static void surface(uint8_t *pixels, float direction, float squash, float angle, int noise) {
+  float c = cosf(direction), d = sinf(direction);
+  unsigned seed = 7;
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      float u = (x - 64) * cosf(angle) + (y - 48) * sinf(angle);
+      float v = (y - 48) * cosf(angle) - (x - 64) * sinf(angle);
+      float along = (u * c + v * d) / squash, across = v * c - u * d;
+      float a = along * c - across * d, b = along * d + across * c;
+      seed = seed * 1103515245u + 12345u;
+      int grain = noise ? (int)((seed >> 16) % (2 * noise + 1)) - noise : 0;
+      pixels[y * stride + x] = 120 + 35*sinf(a*.61f) + 26*cosf(b*.43f)
+        + 32*sinf((a+b)*.32f) + 21*cosf((a-b)*.73f) + grain;
+    }
+  }
+}
+
+int checkTilt(void) {
+  uint8_t frame[height * stride] = {0};
+  for (int axis = 0; axis < 4; ++axis) {
+    float direction = axis * .7854f;
+    InkPatch patch = {.x = 64, .y = 48};
+    for (int i = 0; i <= 10; ++i) {
+      float squash = 1 - i * .04f, angle = i * .01f;
+      surface(frame, direction, squash, angle, 4);
+      if (!InkFollow(&patch, frame, width, height, stride)) return 100 + 20 * axis + i;
+      float m[4], worst = 0;
+      InkPose(m, patch.angle, patch.scale, patch.tilt);
+      float c = cosf(direction), d = sinf(direction), e = squash - 1;
+      float s[4] = {1 + e*c*c, e*c*d, e*c*d, 1 + e*d*d};
+      float g = cosf(angle), h = sinf(angle);
+      float want[4] = {g*s[0] - h*s[1], h*s[0] + g*s[1], g*s[2] - h*s[3], h*s[2] + g*s[3]};
+      for (int j = 0; j < 4; ++j) worst = fmaxf(worst, fabsf(m[j] - want[j]));
+      if (worst > .09f || abs(patch.x - 64) > 1 || abs(patch.y - 48) > 1) return 200 + 20 * axis + i;
+    }
+  }
+  InkPatch still = {.x = 64, .y = 48};
+  for (int i = 0; i < 40; ++i) {
+    surface(frame, 0, 1, 0, 2 + i % 5);
+    if (!InkFollow(&still, frame, width, height, stride)) return 300;
+    if (fabsf(still.tilt[0]) > .04f || fabsf(still.tilt[1]) > .04f) return 301;
+  }
+  return 0;
+}

@@ -8,6 +8,8 @@ import {
   aimLight,
   moveGroup,
   separate,
+  separateElements,
+  setSkinMask,
   commit,
   flatten,
   initial,
@@ -327,6 +329,12 @@ export default function Editor({
         live={() => show('live')}
         fit={fitWrap}
         tryPhoto={tryPhoto}
+        findSkin={() =>
+          void task('Finding skin on this device…', async () => {
+            const { file } = await run('skinMask', { scene: base, index })
+            apply(setSkinMask(base, index, file), 'Keep on skin')
+          })
+        }
       />
     ),
     angle: <Angle {...controls} />,
@@ -340,14 +348,20 @@ export default function Editor({
         tryPhoto={tryPhoto}
         editText={() => show('editText')}
         add={() => perform('add')}
-        isolate={() =>
-          void task('Separate subject and background', async () => {
-            const masks = await run('isolate', { scene: base, index })
-            apply(
-              separate(base, index, masks),
-              'Separate subject and background'
-            )
+        isolate={(fill) => {
+          const title = fill
+            ? 'Separate and rebuild background'
+            : 'Separate subject and background'
+          void task(title, async () => {
+            const files = await run('isolate', { scene: base, index, fill })
+            apply(separate(base, index, files), title)
             select(index + 1)
+          })
+        }}
+        elements={() =>
+          void task('Separate elements', async () => {
+            const masks = await run('elements', { scene: base, index })
+            apply(separateElements(base, index, masks), 'Separate elements')
           })
         }
         split={() => process('split')}
@@ -465,11 +479,17 @@ export default function Editor({
           />
           {!(tablet && collapsed) && (
             <View style={sidePanel ? { width: panelWidth } : undefined}>
-              {sidePanel ? (
-                <ScrollView key={tool}>{panels[tool]}</ScrollView>
-              ) : (
-                panels[tool]
-              )}
+              <ScrollView
+                key={tool}
+                alwaysBounceVertical={false}
+                style={
+                  sidePanel
+                    ? undefined
+                    : { flexGrow: 0, maxHeight: height * 0.48 }
+                }
+              >
+                {panels[tool]}
+              </ScrollView>
               {!tablet && toolbar}
             </View>
           )}

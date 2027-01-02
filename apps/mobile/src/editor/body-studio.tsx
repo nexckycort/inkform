@@ -10,21 +10,28 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   NativeModules,
+  Pressable,
   ScrollView,
   View,
   useWindowDimensions,
 } from 'react-native'
-import { run } from '../../modules/inkform-engine/src'
-import { Button, Range, s } from '../components/ui'
+import { exportVideo, run } from '../../modules/inkform-engine/src'
+import { turntablePlan } from '../../modules/inkform-engine/src/timelapse'
+import { Button, mint, Range, s } from '../components/ui'
 import { reportError } from '../diagnostics/report-error'
-import { Text } from '../locale'
+import { Alert, Text, useLocale } from '../locale'
 import {
   bodies,
   type Body,
   coordinates,
+  girth,
+  hex,
+  profile,
   project,
   shades,
+  skin,
   surface,
+  tones,
 } from './body-mesh'
 
 async function texture(scene: Scene) {
@@ -60,7 +67,7 @@ function Session({ scene, retry }: { scene: Scene; retry: () => void }) {
       active = false
     }
   }, [scene])
-  if (image) return <Model image={image} />
+  if (image) return <Model image={image} scene={scene} />
   return (
     <View style={[s.fill, s.center, { padding: 24, gap: 12 }]}>
       <Text style={s.text}>
@@ -75,6 +82,7 @@ function Session({ scene, retry }: { scene: Scene; retry: () => void }) {
 
 const controls = [
   ['Rotation', -180, 180],
+  ['Around the body', -180, 180],
   ['Coverage', 0.05, 1],
   ['Design height', 0.05, 1],
   ['Vertical', 0, 1],
@@ -82,7 +90,37 @@ const controls = [
   ['Opacity', 0.05, 1],
 ] as const
 
-function Model({ image }: { image: SkImage }) {
+type Values = Record<(typeof controls)[number][0], number>
+
+const channels = (color: string) =>
+  [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+
+async function record(scene: Scene, body: Body, values: Values) {
+  const { file } = await run('turntable', { scene })
+  const { path } = await exportVideo(
+    turntablePlan({
+      rings: profile(body),
+      image: file,
+      rotation: values.Rotation,
+      around: values['Around the body'],
+      coverage: values.Coverage,
+      height: values['Design height'],
+      vertical: values.Vertical,
+      opacity: values.Opacity,
+      skin: skin(values['Skin tone']),
+      backdrop: channels(palette.stage),
+    })
+  )
+  const { default: Share } = await import('react-native-share')
+  await Share.open({
+    url: 'file://' + path,
+    type: 'video/mp4',
+    failOnCancel: false,
+  })
+}
+
+function Model({ image, scene }: { image: SkImage; scene: Scene }) {
+  const { t } = useLocale()
   const window = useWindowDimensions()
   const wide = window.width > window.height
   const [view, resize] = useState({ width: 0, height: 0 })
@@ -92,22 +130,22 @@ function Model({ image }: { image: SkImage }) {
     [image]
   )
   const fit = (part: Body) => {
-    const ratio =
-      size.width /
-      size.height /
-      (part === 'Torso' ? 1.55 : part === 'Calf' ? 0.7 : 0.54)
+    const ratio = size.width / size.height / girth(part)
     const height = Math.min(0.65, 0.35 / ratio)
     return {
       Rotation: 0,
+      'Around the body': 0,
       Coverage: Math.max(0.05, height * ratio),
       'Design height': Math.max(0.05, height),
       Vertical: 0.5,
-      'Skin tone': 0.32,
+      'Skin tone': tones[2]!,
       Opacity: 0.87,
     }
   }
   const [values, set] = useState(() => fit('Arm'))
-  const points = useMemo(() => surface(body), [body])
+  const [recording, setRecording] = useState(false)
+  const around = values['Around the body']
+  const points = useMemo(() => surface(body, around), [body, around])
   const tone = values['Skin tone']
   const designHeight = values['Design height']
   const ramp = useMemo(() => shades(tone), [tone])
@@ -120,6 +158,20 @@ function Model({ image }: { image: SkImage }) {
       coordinates(points, size, values.Coverage, designHeight, values.Vertical),
     [points, size, values.Coverage, designHeight, values.Vertical]
   )
+  async function share() {
+    setRecording(true)
+    try {
+      await record(scene, body, values)
+    } catch (error) {
+      reportError('turntable', error)
+      Alert.alert(
+        'Could not create the video',
+        error instanceof Error ? error.message : 'Try again'
+      )
+    } finally {
+      setRecording(false)
+    }
+  }
   const start = useRef({ x: 0, angle: 0 })
   return (
     <View style={[s.fill, { flexDirection: wide ? 'row' : 'column' }]}>
@@ -174,12 +226,15 @@ function Model({ image }: { image: SkImage }) {
         }
         contentContainerStyle={s.panel}
       >
-        <View style={s.row}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={s.row}
+        >
           {bodies.map((part) => (
             <Button
               key={part}
               label={part}
-              style={s.fill}
               active={part === body}
               onPress={() => {
                 if (part !== body) {
@@ -193,7 +248,7 @@ function Model({ image }: { image: SkImage }) {
               }}
             />
           ))}
-        </View>
+        </ScrollView>
         <View style={s.row}>
           <Button
             label='360° sleeve'
@@ -207,14 +262,48 @@ function Model({ image }: { image: SkImage }) {
                 'Design height': 0.9,
                 Vertical: 0.52,
                 Rotation: 0,
+                'Around the body': 0,
               })
             }}
           />
           <Button label='Reset' onPress={() => set(fit(body))} />
         </View>
+        <Button
+          variant='primary'
+          label={recording ? 'Creating video…' : 'Share 360° video'}
+          disabled={recording}
+          onPress={() => void share()}
+        />
+        <View style={[s.row, { justifyContent: 'space-between' }]}>
+          {tones.map((value, index) => (
+            <Pressable
+              key={value}
+              accessibilityRole='button'
+              accessibilityLabel={t('Skin tone {number}', {
+                number: index + 1,
+              })}
+              accessibilityState={{ selected: tone === value }}
+              onPress={() => set({ ...values, 'Skin tone': value })}
+              hitSlop={6}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 17,
+                backgroundColor: hex(skin(value)),
+                borderWidth: tone === value ? 3 : 1,
+                borderColor: tone === value ? mint : palette.track,
+              }}
+            />
+          ))}
+        </View>
         {controls.map(([label, min, max]) => {
+          const degrees = label === 'Rotation' || label === 'Around the body'
           const change = (value: number) =>
-            set((previous) => ({ ...previous, [label]: value }))
+            set((previous) => ({
+              ...previous,
+              [label]: value,
+              ...(label === 'Around the body' ? { Rotation: -value } : {}),
+            }))
           return (
             <Range
               key={label}
@@ -222,8 +311,8 @@ function Model({ image }: { image: SkImage }) {
               min={min}
               max={max}
               value={values[label]}
-              factor={label === 'Rotation' ? 1 : 100}
-              unit={label === 'Rotation' ? '°' : '%'}
+              factor={degrees ? 1 : 100}
+              unit={degrees ? '°' : '%'}
               update={change}
               end={change}
             />

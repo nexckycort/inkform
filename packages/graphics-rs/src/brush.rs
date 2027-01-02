@@ -1,3 +1,14 @@
+#[path = "brush/elements.rs"]
+mod elements;
+#[path = "brush/fill.rs"]
+mod fill;
+#[path = "brush/holes.rs"]
+mod holes;
+#[path = "brush/people.rs"]
+mod people;
+#[cfg(test)]
+#[path = "brush/rebuild_tests.rs"]
+mod rebuild_tests;
 #[path = "brush/regions.rs"]
 mod regions;
 #[path = "brush/subject.rs"]
@@ -211,6 +222,10 @@ fn draw(root: &Path, scene: &Scene, strokes: &[Stroke], req: &Value) -> Result<V
     Ok(json!({"file":store(root,&image)?}))
 }
 
+pub(crate) fn skin(root: &Path, photo: &RgbaImage) -> Result<Value> {
+    Ok(json!({"file":save_mask(root,&people::skin(photo)?)?}))
+}
+
 fn save_mask(root: &Path, mask: &GrayImage) -> Result<String> {
     let name = format!("{}.png", id());
     let path = file(root, &name)?;
@@ -258,6 +273,25 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
     };
     let mut changed = false;
     match action {
+        "fill" => {
+            let strokes = rasterize(scene, &strokes, Tip::Pen, false)?;
+            let mut hole = to_layer(scene, active, size, strokes, 0);
+            for v in hole.iter_mut() {
+                *v = if *v >= 64 { 255 } else { 0 };
+            }
+            let mut source = image::open(path)?.into_rgba8();
+            fill::fill(&mut source, &hole)?;
+            return Ok(json!({"file":store(root,&source)?}));
+        }
+        "elements" => {
+            let limit = (13 - scene.layers.len().min(12)).min(8);
+            let source = image::open(path)?.into_rgba8();
+            let files = elements::separate(&source, &mask, limit)?
+                .iter()
+                .map(|part| save_mask(root, part))
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(json!(files));
+        }
         "mask" => {
             let strokes = rasterize(scene, &strokes, Tip::Pen, true)?;
             let samples = to_layer(scene, active, size, strokes, 128);
@@ -297,9 +331,16 @@ pub(crate) fn command(root: &Path, scene: &Scene, req: &Value) -> Result<Value> 
             if !found || !retained {
                 return Err("No distinct foreground and background.".into());
             }
-            return Ok(
-                json!({"foreground":save_mask(root,&subject)?,"background":save_mask(root,&mask)?}),
-            );
+            let mut result = json!({"foreground":save_mask(root,&subject)?});
+            if req["fill"] == true {
+                let mut source = image::open(&path)?.into_rgba8();
+                let hole = holes::around(&subject, size.0.max(size.1) / 200 + 2);
+                fill::fill(&mut source, &hole)?;
+                result["filled"] = json!(store(root, &source)?);
+            } else {
+                result["background"] = json!(save_mask(root, &mask)?);
+            }
+            return Ok(result);
         }
         "subject" => {
             changed = subject::isolate(&path, &mut mask)?;
