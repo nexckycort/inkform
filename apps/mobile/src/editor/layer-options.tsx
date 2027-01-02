@@ -10,12 +10,14 @@ export function LayerOptions({
   index,
   apply,
   split,
+  elements,
   close,
 }: {
   scene: Scene
   index: number
   apply: (scene: Scene, title: string) => void
-  split: () => void
+  split: (fill: boolean) => void
+  elements: () => void
   close: () => void
 }) {
   const active = scene.layers[index]!
@@ -26,6 +28,12 @@ export function LayerOptions({
   )
   const all = (key: 'locked' | 'reference' | 'visible') =>
     selected.every((i) => scene.layers[i]![key])
+  const single =
+    active.visible &&
+    !active.locked &&
+    scene.layers.length < 12 &&
+    selected.length === 1 &&
+    selected[0] === index
   function update(patch: Partial<Layer>, title: string) {
     apply(batch(scene, selected, patch), title)
   }
@@ -124,20 +132,29 @@ export function LayerOptions({
               />
             ))}
           </View>
-          <Button
-            label='Separate subject and background'
-            disabled={
-              !active.visible ||
-              active.locked ||
-              scene.layers.length >= 12 ||
-              selected.length !== 1 ||
-              selected[0] !== index
-            }
-            onPress={() => {
-              close()
-              split()
-            }}
-          />
+          <Text style={s.h}>Separate</Text>
+          {(
+            [
+              ['Separate subject and background', () => split(false)],
+              ['Separate and rebuild background', () => split(true)],
+              ['Separate elements', elements],
+            ] as const
+          ).map(([label, start]) => (
+            <Button
+              key={label}
+              label={label}
+              disabled={!single}
+              onPress={() => {
+                close()
+                start()
+              }}
+            />
+          ))}
+          <Text style={s.small}>
+            Elements are marks that do not touch, such as designs on a flash
+            sheet. Rebuilding samples nearby texture and cannot recover what was
+            hidden.
+          </Text>
         </ScrollView>
       </SafeAreaView>
     </Modal>

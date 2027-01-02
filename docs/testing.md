@@ -91,3 +91,12 @@ These are targets for a field trial. Report the sample size and failures next to
 The Rust release suite executes the embedded model on the sample artwork, including a preexisting mask with hidden and partially visible pixels. It compares source bytes, mask dimensions and preview dimensions. It also checks that blank and hidden inputs create no files.
 
 The signed Android release was installed over the offline editor on the API 37 emulator. The existing photo, design and text layers reopened. AI cutout produced a mask on the photo, undo disabled Clear mask and redo restored it. A Reveal stroke created a separate history entry. Undoing both edits restored all three original layers. Both APK and AAB contained identical model bytes in the ARM64 and x86_64 engine libraries. The APK had no Internet permission. The unsigned Xcode release job built the iOS app and checked its executable, embedded bundle and license. Physical iOS inference remains untested.
+
+## Skin, fill, elements and turntable
+
+1. Place a design over a photo of a clothed person. Run Wrap → Skin → Keep on skin. Check that ink leaves clothes, hair and background. Move the design and confirm the mask stays with the photo. Undo and redo, clear the mask, then reopen and export.
+2. Run Layer options → Separate and rebuild background. Hide the subject and inspect the fill. Separate a flash sheet and check that each unconnected mark becomes a layer.
+3. In Brush → Select, paint across part of a line on plain paper and fill it. The paper must stay clean around the cut. Repeat on skin.
+4. In 3D body preview, try each body and skin tone, move the design around the body and share the video. Check for a full turn without banding.
+
+On January 2, 2027 this walkthrough ran in a release build on an Android 13 x86_64 emulator in English, with a partial check in Spanish. The APK requests no Internet permission. Keep on skin took under one second on that host. The 48-frame video took about two seconds. The emulated camera confirmed placement, angle, loss on a repeating pattern and the shared photo. The shared photo previously lost the aspect correction of the camera image. Tilt was checked only with synthetic frames, where C and Kotlin gave identical poses. Physical phones, iOS and low-end timing remain untested.

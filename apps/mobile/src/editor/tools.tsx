@@ -364,7 +364,8 @@ type LayerProps = Edits & {
   editText: () => void
   add: () => void
   tryPhoto: () => void
-  isolate: () => void
+  isolate: (fill: boolean) => void
+  elements: () => void
   split: () => void
 }
 export function Layers({
@@ -380,6 +381,7 @@ export function Layers({
   tryPhoto,
   split,
   isolate,
+  elements,
 }: LayerProps) {
   const [options, show] = useState(false)
   const [param, setParam] = useState<
@@ -413,6 +415,7 @@ export function Layers({
           index={index}
           apply={apply}
           split={isolate}
+          elements={elements}
           close={() => show(false)}
         />
       )}

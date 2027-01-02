@@ -44,7 +44,7 @@ static UIImage *LoadInk(NSString *path) {
 typedef struct {
   InkPatch patch;
   CGSize view;
-  CGFloat zoom, turn;
+  CGAffineTransform pose;
   CGPoint center;
   NSUInteger token;
   int misses;
@@ -69,7 +69,7 @@ typedef struct {
   BOOL _opening, _asking, _dragging;
   NSString *_lastStatus;
   CGSize _size;
-  CGFloat _zoom, _turn;
+  CGAffineTransform _pose;
   AVCaptureVideoOrientation _orientation;
   LiveAnchor _target;
   NSInteger _pending;
@@ -78,7 +78,7 @@ typedef struct {
 
 - (instancetype)init {
   if ((self = [super initWithFrame:CGRectZero])) {
-    _zoom = 1;
+    _pose = CGAffineTransformIdentity;
     self.clipsToBounds = YES;
     _worker = dispatch_queue_create("cc.evuo.inkform.live", DISPATCH_QUEUE_SERIAL);
     _ink = [UIImageView new];
@@ -251,7 +251,7 @@ typedef struct {
 }
 
 - (void)anchor {
-  LiveAnchor next = {.view = _size, .zoom = _zoom, .turn = _turn, .center = _ink.center, .token = ++_token, .follow = _follow};
+  LiveAnchor next = {.view = _size, .pose = _pose, .center = _ink.center, .token = ++_token, .follow = _follow};
   next.idle = _dragging || !_preview || _size.width <= 0 || _size.height <= 0;
   dispatch_async(_worker, ^{ self->_target = next; });
 }
@@ -360,14 +360,18 @@ typedef struct {
   }
   a->reported = YES;
   a->idle = ![status isEqualToString:@"tracking"];
-  CGFloat zoom = a->zoom * a->patch.scale, turn = a->turn + a->patch.angle;
+  CGAffineTransform pose = a->pose;
+  if (a->follow) {
+    float m[4];
+    InkPose(m, a->patch.angle, a->patch.scale ?: 1, a->patch.tilt);
+    pose = CGAffineTransformConcat(pose, CGAffineTransformMake(m[0], m[1], m[2], m[3], 0, 0));
+  }
   NSUInteger token = a->token;
   dispatch_async(dispatch_get_main_queue(), ^{
     if (self->_token != token) return;
     if ([status isEqualToString:@"tracking"]) {
       self->_ink.center = center;
-      self->_zoom = zoom;
-      self->_turn = turn;
+      self->_pose = pose;
       [self transformInk];
     }
     [self report:status];
@@ -377,15 +381,14 @@ typedef struct {
 - (void)setInkSize:(CGFloat)size { _inkSize = size; [self transformInk]; }
 - (void)setInkAngle:(CGFloat)angle { _inkAngle = angle; [self transformInk]; }
 - (void)transformInk {
-  CGFloat size = _inkSize * _zoom;
-  _ink.transform = CGAffineTransformScale(CGAffineTransformMakeRotation(_inkAngle * M_PI / 180 + _turn), size, size);
+  CGAffineTransform design = CGAffineTransformScale(CGAffineTransformMakeRotation(_inkAngle * M_PI / 180), _inkSize, _inkSize);
+  _ink.transform = CGAffineTransformConcat(design, _pose);
 }
 - (void)setInkOpacity:(CGFloat)value { _inkOpacity = value; _ink.alpha = value; }
 - (void)setFollow:(BOOL)value { _follow = value; [self anchor]; }
 - (void)setRecenter:(NSInteger)value {
   _recenter = value;
-  _turn = 0;
-  _zoom = 1;
+  _pose = CGAffineTransformIdentity;
   [self transformInk];
   _ink.center = CGPointMake(_size.width / 2, _size.height / 2);
   [self anchor];

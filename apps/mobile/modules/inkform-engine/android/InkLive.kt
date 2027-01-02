@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import androidx.core.content.FileProvider
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
 import android.util.Size
@@ -69,14 +71,13 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
     private var tracking = true
     private var size = 1f
     private var degrees = 0f
-    private var zoom = 1f
-    private var turn = 0f
-    private var baseZoom = 1f
-    private var baseTurn = 0f
+    private val pose = Matrix()
+    private val basePose = Matrix()
 
     init {
         video.surfaceTextureListener = this
-        ink.scaleType = ImageView.ScaleType.FIT_CENTER
+        ink.scaleType = ImageView.ScaleType.MATRIX
+        clipChildren = false
         addView(video, LayoutParams(-1, -1))
         addView(ink, LayoutParams(-1, -1))
     }
@@ -104,6 +105,7 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
                 if (design == path) {
                     if (bitmap == null) report("invalid") else {
                         ink.setImageBitmap(bitmap)
+                        transformInk()
                         start()
                     }
                 }
@@ -130,9 +132,16 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
         val w = maxOf(1, (width * ratio).toInt())
         val h = maxOf(1, (height * ratio).toInt())
         val bitmap = runCatching {
-            val image = requireNotNull(video.getBitmap(w, h))
+            val raw = requireNotNull(video.getBitmap(w, h))
+            val image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(image)
             canvas.scale(w.toFloat() / width, h.toFloat() / height)
+            // TextureView.getBitmap ignores the transform that fixes aspect ratio and rotation.
+            canvas.save()
+            canvas.concat(video.getTransform(null))
+            canvas.drawBitmap(raw, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+            raw.recycle()
             canvas.concat(ink.matrix)
             canvas.concat(ink.imageMatrix)
             val layer = canvas.saveLayerAlpha(null, (ink.alpha * 255).toInt())
@@ -176,7 +185,7 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
             frame = size
             sensor = angle
             transform()
-        }, { x, y, angle, scale, status ->
+        }, { x, y, change, status ->
             video.alpha = 1f
             if (status == "tracking" && !dragging) {
                 if (x !in 0f..width.toFloat() || y !in 0f..height.toFloat()) {
@@ -184,8 +193,7 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
                     report("lost")
                     return@LiveCamera
                 }
-                zoom = baseZoom * scale
-                turn = baseTurn + Math.toDegrees(angle.toDouble()).toFloat()
+                pose.setConcat(change, basePose)
                 transformInk()
                 move(x, y)
             }
@@ -227,15 +235,13 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
     private fun anchor() {
         val size = frame ?: return
         if (width <= 0 || height <= 0) return
-        baseZoom = zoom
-        baseTurn = turn
+        basePose.set(pose)
         camera?.place(size, (sensor - rotationDegrees + 360) % 360, width, height,
             centerX, centerY, tracking && !dragging)
     }
 
     fun center() {
-        zoom = 1f
-        turn = 0f
+        pose.reset()
         transformInk()
         move(width / 2f, height / 2f)
         anchor()
@@ -244,9 +250,18 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
     fun resize(value: Float) { size = value; transformInk() }
     fun angle(value: Float) { degrees = value; transformInk() }
     private fun transformInk() {
-        ink.scaleX = size * zoom
-        ink.scaleY = size * zoom
-        ink.rotation = degrees + turn
+        val image = ink.drawable ?: return
+        if (width == 0 || height == 0) return
+        val w = image.intrinsicWidth.toFloat()
+        val h = image.intrinsicHeight.toFloat()
+        val fit = minOf(width / w, height / h) * size
+        ink.imageMatrix = Matrix().apply {
+            setTranslate(-w / 2, -h / 2)
+            postScale(fit, fit)
+            postRotate(degrees)
+            postConcat(pose)
+            postTranslate(width / 2f, height / 2f)
+        }
     }
     fun opacity(value: Float) { ink.alpha = value }
 
@@ -278,6 +293,8 @@ internal class InkLive(private val react: ThemedReactContext) : FrameLayout(reac
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         move(if (oldw > 0) centerX * w / oldw else w / 2f, if (oldh > 0) centerY * h / oldh else h / 2f)
+        clipBounds = Rect(0, 0, w, h)
+        transformInk()
         transform()
     }
 

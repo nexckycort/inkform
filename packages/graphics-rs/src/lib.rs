@@ -1,4 +1,5 @@
 mod blend;
+mod body;
 mod bridge;
 mod color;
 mod fit;
@@ -110,7 +111,17 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     let mut req: Value = serde_json::from_str(request)?;
     if matches!(
         req["op"].as_str(),
-        Some("export" | "bounds" | "snapshot" | "split" | "cut" | "erase" | "upscale" | "texture")
+        Some(
+            "export"
+                | "bounds"
+                | "snapshot"
+                | "split"
+                | "cut"
+                | "erase"
+                | "upscale"
+                | "texture"
+                | "turntable"
+        )
     ) {
         if let Some(layers) = req["scene"]["layers"].as_array_mut() {
             let original_count = layers.len();
@@ -173,12 +184,14 @@ fn command(root: &Path, request: &str) -> Result<Value> {
         let image = resize(&sharp, width, height, FilterType::Lanczos3);
         return Ok(json!({"file":store(root,&image)?,"width":width,"height":height}));
     }
-    if op == "isolate" {
-        return render::brush::command(
-            root,
-            &scene,
-            &json!({"index":req["index"],"action":"isolate","strokes":[]}),
-        );
+    if op == "isolate" || op == "elements" {
+        req["action"] = req["op"].take();
+        req["strokes"] = json!([]);
+        return render::brush::command(root, &scene, &req);
+    }
+    if op == "skinMask" {
+        let index = req["index"].as_u64().ok_or("Choose a design layer")?;
+        return scene.skin_mask(root, index as usize);
     }
     if op == "brush" {
         return render::brush::command(root, &scene, &req);
@@ -193,11 +206,15 @@ fn command(root: &Path, request: &str) -> Result<Value> {
     if op == "export" && req.get("print").is_some() {
         return print::export(root, &req, w, h);
     }
-    let mut img = if op == "export" && req["bodyPreview"] == true {
+    let turntable = op == "turntable";
+    let mut img = if turntable || op == "export" && req["bodyPreview"] == true {
         let (width, height) = scene.dimensions(1080)?;
         let ink = scene.transparent(root, width, height, true)?;
         if !ink.pixels().any(|pixel| pixel[3] != 0) {
             return Err("No visible ink".into());
+        }
+        if turntable {
+            return body::texture(root, &ink);
         }
         ink
     } else if op == "export" && req["transparent"] == true {
@@ -243,6 +260,10 @@ fn command(root: &Path, request: &str) -> Result<Value> {
 }
 
 fn preview(root: &Path, json: &str, pixels: &mut [u8]) -> Result<()> {
+    let request: Value = serde_json::from_str(json)?;
+    if request.get("body").is_some() {
+        return body::draw(root, serde_json::from_value(request)?, pixels);
+    }
     #[derive(Deserialize)]
     struct Frame {
         scene: Scene,
@@ -250,7 +271,7 @@ fn preview(root: &Path, json: &str, pixels: &mut [u8]) -> Result<()> {
         h: u32,
         draft: bool,
     }
-    let Frame { scene, w, h, draft } = serde_json::from_str(json)?;
+    let Frame { scene, w, h, draft } = serde_json::from_value(request)?;
     scene.dimensions(4096)?;
     if w == 0 || h == 0 || w.max(h) > 2048 || pixels.len() != (w * h * 4) as usize {
         return Err("Invalid preview size".into());

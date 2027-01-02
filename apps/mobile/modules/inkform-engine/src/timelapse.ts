@@ -26,3 +26,33 @@ export function videoPlan(frames: readonly Scene[]) {
     endMs: (frames.length - 1) * 350 + 1500,
   }
 }
+
+type Turntable = {
+  rings: readonly (readonly [number, number, number, number])[]
+  image: string
+  rotation: number
+  around: number
+  coverage: number
+  height: number
+  vertical: number
+  opacity: number
+  skin: readonly number[]
+  backdrop: readonly number[]
+}
+
+export function turntablePlan(body: Turntable) {
+  const steps = 48
+  const width = 576
+  const height = 720
+  return {
+    width,
+    height,
+    frames: Array.from({ length: steps }, (_, index) => ({
+      body: { ...body, rotation: body.rotation + (index * 360) / steps },
+      w: width,
+      h: height,
+      timeMs: index * 100,
+    })),
+    endMs: steps * 100,
+  }
+}

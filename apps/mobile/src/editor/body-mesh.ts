@@ -18,6 +18,26 @@ const profiles = {
     [0.98, 0.056, 0.044, 0],
     [1, 0.054, 0.042, 0],
   ],
+  Forearm: [
+    [0, 0.16, 0.162, 0.01],
+    [0.14, 0.182, 0.17, 0.02],
+    [0.26, 0.186, 0.162, 0.02],
+    [0.42, 0.164, 0.146, 0.012],
+    [0.66, 0.126, 0.11, 0],
+    [0.88, 0.106, 0.086, -0.008],
+    [0.96, 0.112, 0.088, -0.008],
+    [1, 0.108, 0.084, -0.008],
+  ],
+  Thigh: [
+    [0, 0.226, 0.232, -0.012],
+    [0.1, 0.23, 0.236, -0.01],
+    [0.28, 0.218, 0.226, -0.004],
+    [0.48, 0.198, 0.204, 0.002],
+    [0.68, 0.172, 0.176, 0.004],
+    [0.84, 0.148, 0.15, 0.002],
+    [0.93, 0.14, 0.146, 0],
+    [1, 0.142, 0.15, 0],
+  ],
   Calf: [
     [0, 0.121, 0.12, -0.009],
     [0.06, 0.124, 0.13, -0.008],
@@ -50,20 +70,51 @@ const profiles = {
     [0.94, 0.302, 0.208, 0],
     [1, 0.307, 0.21, 0],
   ],
+  Neck: [
+    [0, 0.226, 0.25, 0],
+    [0.1, 0.214, 0.236, 0],
+    [0.32, 0.204, 0.216, 0],
+    [0.54, 0.208, 0.214, 0],
+    [0.7, 0.228, 0.222, 0],
+    [0.82, 0.268, 0.232, 0],
+    [0.92, 0.33, 0.242, 0],
+    [1, 0.384, 0.246, 0],
+  ],
 } as const
 
 export type Body = keyof typeof profiles
-export const bodies = ['Arm', 'Calf', 'Torso'] as const
+export const bodies = [
+  'Arm',
+  'Forearm',
+  'Thigh',
+  'Calf',
+  'Torso',
+  'Neck',
+] as const
+export const profile = (body: Body) => profiles[body]
+
+export function girth(body: Body) {
+  const rows = profiles[body]
+  return rows.slice(1).reduce((sum, [v, rx, rz], i) => {
+    const [top, x, z] = rows[i]!
+    return sum + ((v - top) * Math.PI * (rx + rz + x + z)) / 2
+  }, 0)
+}
 const slices = 48
 const stride = slices + 1
 const tau = 2 * Math.PI
-const circle = Array.from({ length: stride }, (_, i) => {
-  const u = i / slices - 0.5
-  return { u, sin: Math.sin(u * tau), cos: Math.cos(u * tau) }
-})
 
-export function surface(body: Body) {
+export function surface(body: Body, around = 0) {
   const rings = profiles[body]
+  const radians = (around * Math.PI) / 180
+  const circle = Array.from({ length: stride }, (_, i) => {
+    const u = i / slices - 0.5
+    return {
+      u,
+      sin: Math.sin(u * tau + radians),
+      cos: Math.cos(u * tau + radians),
+    }
+  })
   return rings.flatMap(([v, rx, rz, offset], row) => {
     const before = rings[Math.max(0, row - 1)]!
     const after = rings[Math.min(rings.length - 1, row + 1)]!
@@ -105,20 +156,30 @@ export function coordinates(
   }))
 }
 
+const complexions = [
+  [250, 216, 192],
+  [235, 187, 150],
+  [206, 150, 110],
+  [166, 110, 74],
+  [118, 74, 48],
+  [72, 45, 32],
+] as const
+export const tones = complexions.map((_, i) => i / (complexions.length - 1))
+export function skin(tone: number) {
+  const at = Math.max(0, Math.min(1, tone)) * (complexions.length - 1)
+  const from = complexions[Math.floor(at)]!
+  const to = complexions[Math.ceil(at)]!
+  return from.map((c, i) => c + (to[i]! - c) * (at % 1))
+}
+
+export const hex = (rgb: readonly number[]) =>
+  '#' + rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')
+
 export function shades(tone: number) {
-  const base = [246 - 135 * tone, 195 - 128 * tone, 156 - 111 * tone]
+  const base = skin(tone)
   return Array.from({ length: 64 }, (_, i) => {
     const intensity = 0.46 + (0.66 * i) / 63
-    return (
-      '#' +
-      base
-        .map((c) =>
-          Math.min(255, Math.round(c * intensity))
-            .toString(16)
-            .padStart(2, '0')
-        )
-        .join('')
-    )
+    return hex(base.map((c) => Math.min(255, c * intensity)))
   })
 }
 

@@ -2,6 +2,7 @@ import type { Studio } from '@inkform/core'
 import { useEffect, useMemo, useState } from 'react'
 import { View, useWindowDimensions } from 'react-native'
 import { exportVideo, InkCanvas, run } from '../../modules/inkform-engine/src'
+import { videoPlan } from '../../modules/inkform-engine/src/timelapse'
 import { Button, s } from '../components/ui'
 import { Alert, Text } from '../locale'
 import { replayFrames } from './replay'
@@ -32,7 +33,7 @@ export function Timelapse({ project, close, task }: Props) {
     close()
     void task('Exporting time-lapse', async () => {
       const { path } = video
-        ? await exportVideo(frames)
+        ? await exportVideo(videoPlan(frames))
         : await run('timelapse', { frames })
       const { default: Share } = await import('react-native-share')
       await Share.open({

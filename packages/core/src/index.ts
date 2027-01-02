@@ -29,6 +29,7 @@ export type Layer = {
   blend?: (typeof modes)[number]
   lettering?: LetteringSpec
   mask?: string
+  skinMask?: string
   name: string
   file: string
   visible: boolean
