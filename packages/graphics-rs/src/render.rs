@@ -285,12 +285,11 @@ impl Scene {
         Ok(output)
     }
     fn finish(&self, output: &mut RgbaImage, shade: Option<&Shade>) {
-        let (w, h) = (output.width() as f32, output.height() as f32);
-        for (x, y, p) in output.enumerate_pixels_mut() {
-            if let Some(shade) = shade {
-                shade.apply((x as f32 + 0.5) / w, (y as f32 + 0.5) / h, p);
-            }
-            if self.contrast != 0. {
+        if let Some(shade) = shade {
+            shade.cover(output);
+        }
+        if self.contrast != 0. {
+            for p in output.pixels_mut() {
                 for c in &mut p.0[..3] {
                     *c = ((*c as f32 - 128.) * (1. + self.contrast) + 128.5) as u8;
                 }
@@ -429,7 +428,17 @@ impl Scene {
                 continue;
             }
             let opacity = layer.opacity.clamp(0., 1.) / 255.;
+            let opaque =
+                !layer.ink && layer.opacity >= 1. && layer.blend == crate::blend::Mode::Normal;
+            let axes = local.as_ref().and_then(|_| placement.axes());
+            let mut rows = local
+                .as_ref()
+                .zip(axes.as_ref())
+                .map(|(shade, [us, vs])| (shade.reader(us), vs));
             for (x, y, dst) in output.enumerate_pixels_mut() {
+                if let (0, Some((reader, vs))) = (x, &mut rows) {
+                    reader.seek(vs[y as usize]);
+                }
                 let point = placement.point(x, y);
                 let reveal = bare.as_ref().map_or(255, |m| revealed(m, point));
                 if reveal == 0 {
@@ -464,12 +473,18 @@ impl Scene {
                 if let Some(transform) = &grade {
                     transform.apply(&mut p);
                 }
-                if let Some(lighting) = &local {
+                if let Some((reader, _)) = &rows {
+                    reader.apply(x as usize, &mut p);
+                } else if let Some(lighting) = &local {
                     lighting.apply(sx / sw, sy / sh, &mut p);
                 }
                 let substrate = skin
                     .as_ref()
                     .map_or(*dst, |s| s.apply_at(&mut p, dst, x, y));
+                if opaque && p[3] == 255 && reveal == 255 {
+                    *dst = p;
+                    continue;
+                }
                 let a = p[3] as f32 * opacity * reveal as f32 / 255.;
                 if a == 0. {
                     continue;

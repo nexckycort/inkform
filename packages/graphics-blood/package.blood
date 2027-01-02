@@ -1,0 +1,9 @@
+/// Experimental Blood port of packages/graphics-rs.
+Package {
+    name: "inkform"
+    version: "0.1.0"
+    src: "src"
+    caps: [.Fs, .Clock, .Stdio, .Env, .Scheduler]
+    deps: [Dep { name: "image", source: .Blood }]
+    ffi: Ffi { symbols: ["ink_*", "Java_cc_evuo_inkform_*", "@indirect"] }
+}

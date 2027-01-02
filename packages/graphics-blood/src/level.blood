@@ -1,0 +1,203 @@
+namespace ink
+
+// One scale of the patch match that rebuilds a hole.
+
+const R: i32 = 3
+const HUE: f32 = 8.0
+const FADE: f32 = 0.8
+
+@derive(Copy, Eq)
+pub struct Patch { x: i32, y: i32 }
+
+pub struct Random { state: u32 }
+
+@overflow(wrap)
+priv fn Random.below(mut r: Random, limit: u64) -> u64 {
+    r.state ^= r.state << 13
+    r.state ^= r.state >> 17
+    r.state ^= r.state << 5
+    r.state.to_u64() % umax(limit, 1)
+}
+
+priv fn Random.within(mut r: Random, radius: i32) -> i32 { r.below((2 * radius + 1).to_u64()).to_i32() - radius }
+
+pub struct Level {
+    w: i32
+    h: i32
+    image: Pix
+    hole: Gray
+    sources: Vec<Patch>
+    valid: Vec<bool>
+    trust: Vec<f32>
+}
+
+/// Weighs patches by how close they are to real pixels.
+priv fn trust_of(hole: Gray) -> Vec<f32> {
+    let w = hole.w
+    let h = hole.h
+    let t = Vec.with_capacity<f32>(w * h)
+    for v in hole.px { t.push(if v == 0 { 1.0 } else { 0.0 }) }
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x
+            let left = if x > 0 { t[i - 1] } else { 0.0 }
+            let above = if y > 0 { t[i - w] } else { 0.0 }
+            t[i] = fmax(t[i], fmax(left, above) * FADE)
+        }
+    }
+    for k in 0..w * h {
+        let i = w * h - 1 - k
+        let right = if i % w + 1 < w { t[i + 1] } else { 0.0 }
+        let below = if i + w < w * h { t[i + w] } else { 0.0 }
+        t[i] = fmax(t[i], fmax(right, below) * FADE)
+    }
+    t
+}
+
+/// True when a patch around a pixel touches the hole.
+priv fn touches(hole: Gray, x: i32, y: i32) -> bool {
+    for v in -R..R + 1 {
+        for u in -R..R + 1 {
+            let (a, b) = (x + u, y + v)
+            if a >= 0 && b >= 0 && a < hole.w.to_i32() && b < hole.h.to_i32() && hole.at(a.to_u64(), b.to_u64()) > 0 { return true }
+        }
+    }
+    false
+}
+
+pub fn Level.new(move s: Scaled) -> Level {
+    let w = s.image.w.to_i32()
+    let h = s.image.h.to_i32()
+    let valid: Vec<bool> = Vec.filled(s.image.w * s.image.h, false)
+    let sources: Vec<Patch> = []
+    for y in R..h - R {
+        for x in R..w - R {
+            if touches(s.hole, x, y) { continue }
+            valid[(y * w + x).to_u64()] = true
+            sources.push(Patch { x, y })
+        }
+    }
+    let trust = trust_of(s.hole)
+    Level { w, h, image: move s.image, hole: move s.hole, sources: move sources, valid: move valid, trust: move trust }
+}
+
+@inline
+pub fn Level.usable(l: Level, p: Patch) -> bool {
+    p.x >= 0 && p.y >= 0 && p.x < l.w && p.y < l.h && l.valid[(p.y * l.w + p.x).to_u64()]
+}
+
+/// Difference between two patches. Known pixels count four times.
+@overflow(wrap)
+priv fn Level.cost(l: Level, at: Patch, from: Patch, limit: f32) -> f32 {
+    let sum: f32 = 0.0
+    for v in -R..R + 1 {
+        let y = at.y + v
+        if y >= 0 && y < l.h {
+            for u in -R..R + 1 {
+                let x = at.x + u
+                if x < 0 || x >= l.w { continue }
+                let i = (y * l.w + x).to_u64()
+                let a = rgba(l.image.px, i)
+                let b = rgba(l.image.px, ((from.y + v) * l.w + from.x + u).to_u64())
+                let weight = if l.hole.px[i] == 0 { 4.0 } else { 1.0 }
+                let r = a[0].to_f32() - b[0].to_f32()
+                let g = a[1].to_f32() - b[1].to_f32()
+                let e = a[2].to_f32() - b[2].to_f32()
+                let k = a[3].to_f32() - b[3].to_f32()
+                let hue = square(r - g) + square(g - e)
+                sum += weight * (r * r + g * g + e * e + k * k + HUE * hue)
+            }
+        }
+        if sum >= limit { return std.f32.MAX }
+    }
+    sum
+}
+
+/// Alternates patch matching and weighted voting, leaving pixels outside the hole intact.
+pub fn Level.synthesize(mut l: Level, mut field: [Patch], rounds: u64, mut random: Random) {
+    let targets: Vec<Patch> = []
+    for y in 0..l.h {
+        for x in 0..l.w { if touches(l.hole, x, y) { targets.push(Patch { x, y }) } }
+    }
+    let costs: Vec<f32> = Vec.filled(field.len(), std.f32.MAX)
+    let n = targets.len()
+    for round in 0..rounds {
+        for t in targets {
+            let i = (t.y * l.w + t.x).to_u64()
+            if !l.usable(field[i]) { field[i] = l.sources[random.below(l.sources.len())] }
+            costs[i] = l.cost(t, field[i], std.f32.MAX)
+        }
+        for pass in 0..2u64 {
+            let step: i32 = if (round + pass) % 2 == 0 { 1 } else { -1 }
+            for k in 0..n {
+                l.improve(targets[if step > 0 { k } else { n - 1 - k }], step, mut field, mut costs, mut random)
+            }
+        }
+        l.vote(targets, field, costs)
+    }
+}
+
+/// Tries the matches of two neighbors and some random ones around the current match.
+priv fn Level.improve(l: Level, t: Patch, step: i32, mut field: [Patch], mut costs: [f32], mut random: Random) {
+    let i = (t.y * l.w + t.x).to_u64()
+    let options: [Patch; 40] = [Patch { x: -1, y: -1 }; 40]
+    let n: u64 = 0
+    let px = t.x - step
+    let py = t.y - step
+    if px >= 0 && px < l.w {
+        let from = field[(t.y * l.w + px).to_u64()]
+        options[n] = Patch { x: from.x + step, y: from.y }
+        n += 1
+    }
+    if py >= 0 && py < l.h {
+        let from = field[(py * l.w + t.x).to_u64()]
+        options[n] = Patch { x: from.x, y: from.y + step }
+        n += 1
+    }
+    let from = field[i]
+    let reach = if l.w > l.h { l.w } else { l.h }
+    while reach > 0 {
+        let dx = random.within(reach)
+        let dy = random.within(reach)
+        options[n] = Patch { x: from.x + dx, y: from.y + dy }
+        n += 1
+        reach /= 2
+    }
+    for k in 0..n {
+        if !l.usable(options[k]) { continue }
+        let cost = l.cost(t, options[k], costs[i])
+        if cost < costs[i] {
+            costs[i] = cost
+            field[i] = options[k]
+        }
+    }
+}
+
+/// Every pixel becomes the weighted mean of the patches that cover it.
+priv fn Level.vote(mut l: Level, targets: [Patch], field: [Patch], costs: [f32]) {
+    let order: Vec<f32> = []
+    for t in targets { order.push(costs[(t.y * l.w + t.x).to_u64()]) }
+    std.slice.sort_f32(mut order)
+    let sigma = fmax(order[order.len() * 3 / 4], 200.0)
+    let sums: Vec<[f32; 5]> = Vec.filled(field.len(), [0.0, 0.0, 0.0, 0.0, 0.0])
+    for t in targets {
+        let i = (t.y * l.w + t.x).to_u64()
+        let weight = l.trust[i] * fmax((-costs[i] / (2.0 * sigma)).exp(), 0.000_001)
+        for v in -R..R + 1 {
+            for u in -R..R + 1 {
+                let (x, y) = (t.x + u, t.y + v)
+                if x < 0 || y < 0 || x >= l.w || y >= l.h { continue }
+                let p = rgba(l.image.px, ((field[i].y + v) * l.w + field[i].x + u).to_u64())
+                let j = (y * l.w + x).to_u64()
+                for c in 0..4u64 { sums[j][c] += weight * p[c].to_f32() }
+                sums[j][4] += weight
+            }
+        }
+    }
+    for i in 0..sums.len() {
+        let s = sums[i]
+        if s[4] > 0.0 && l.hole.px[i] > 0 {
+            for c in 0..4u64 { l.image.px[i * 4 + c] = (s[c] / s[4] + 0.5).to_u8() }
+        }
+    }
+}

@@ -62,4 +62,22 @@ On January 2, 2027 both release engines rendered the bundled 1024 × 1536 artwor
 | Settled 720 × 1080, scene lamps | 48.6 ms | 84.3 ms |
 | Settled 720 × 1080, layer lamps | 63.4 ms | 74.2 ms |
 
-The first lit render of an image also loads the model and estimates depth. It took 531 to 699 ms in four runs on this host. Peak memory of that process rose from 39 MB to 254 MB. The x86_64 library grew from 17.6 MB to 44.8 MB. Phone latency, memory and store download size remain unmeasured.
+The first lit render of an image also loads the model and estimates depth. It took 531 to 699 ms in four runs on this host. Peak memory of that process rose from 39 MB to 254 MB. The x86_64 library grew from 17.6 MB to 44.8 MB. Store download size remains unmeasured.
+
+### Lamp gestures on a phone
+
+On January 2, 2027 the release engines before and after this change rendered the same design on a Xiaomi 2107113SG with Android 14. A command line driver called the engine directly, so the times exclude the app, the bridge and the display. Gestures used every core. Settled renders ran on one Cortex-A78. The slow core is one Cortex-A55. Values are medians of 20 lamp positions.
+
+| Render | Before | After |
+| --- | ---: | ---: |
+| Gesture 307 × 460, scene lamps | 14.7 ms | 6.5 ms |
+| Gesture 307 × 460, layer lamps | 21.0 ms | 11.4 ms |
+| Gesture 307 × 460, layer lamps, layer turned 15° | 22.5 ms | 17.8 ms |
+| Gesture on the slow core, scene lamps | 73.5 ms | 38.5 ms |
+| Gesture on the slow core, layer lamps | 105.7 ms | 54.5 ms |
+| Settled 720 × 1080, scene lamps | 173.5 ms | 119.5 ms |
+| Settled 720 × 1080, layer lamps | 128.2 ms | 79.9 ms |
+
+Pixels of a row now share the light they read, and shadows reuse their step sizes. Every byte matched in 100 frames on the phone and 156 on a Linux x86_64 host. Peak memory stayed at 243 MB.
+
+Splitting rows between threads was slower on the phone. Android moved the short tasks to slow cores, and layer gestures took 20 to 41 ms. Lamp rendering therefore stays on one thread.

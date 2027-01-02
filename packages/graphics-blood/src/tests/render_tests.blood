@@ -1,0 +1,172 @@
+namespace ink
+
+priv fn glow(x: f32, y: f32, power: f32, color: [f32; 3]) -> std.json.Value {
+    Obj.new().num("x", x).num("y", y).num("power", power).put("color", jnums(color)).done()
+}
+
+priv fn on_assets(state: std.json.Value, w: u64, h: u64, draft: bool) -> Pix
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let e = Engine.new(MODELS)
+    Scene.parse(state)?.render(mut e, ASSETS, w, h, draft)?
+}
+
+test "an illustration reacts to light and style" {
+    provide { Platform } {
+        let state = one("aurora.png", 1024, 1536)
+        let before = on_assets(state, 307, 460, true)?
+        let state = edit(state, "lights", jlist([glow(-0.4, 0.2, 0.9, [0.4, 1.0, 0.8])]))
+        let after = on_assets(state, 307, 460, true)?
+        assert before.px != after.px
+        let state = edit(edit(state, "angle", jnums([0.5, 0.5])), "style", jstr("stencil"))
+        assert on_assets(state, 307, 460, false)?.px != after.px
+    }
+}
+
+test "cached lighting matches the export and follows the geometry" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let source = draw(80, 80, { x, y => [(x * 3).to_u8(), y.to_u8(), 120, 255] })
+        let req = one(lab.put(source)?, 80, 80)
+        let prior: Vec<u8> = []
+        let steps: [[f32; 2]; 3] = [[0.3, 0.0], [-0.5, 0.0], [-0.5, 0.25]]
+        for step in steps {
+            let state = edit(edit(req, "layers/0/x", jnum(step[1])), "lights",
+                jlist([glow(step[0], 0.5, 0.75, [0.4, 1.0, 0.8]), glow(-0.8, 0.1, 0.4, [1.0, 0.3, 0.6])]))
+            let draft = lab.render(state, 80, 80, true)?
+            assert draft.px == lab.render(state, 80, 80, false)?.px
+            assert draft.px != prior
+            prior = draft.px.clone()
+        }
+    }
+}
+
+test "layer lighting and color stay inside the mask and the export" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let background = Pix.filled(16, 16, [30, 80, 120, 255])
+        let feather = draw(16, 16, { x, _ => [150, 150, 150, if x < 4 { 0 } else if x < 8 { 128 } else { 255 }] })
+        let state = scene_json(16, 16, [layer_json(lab.put(background)?), layer_json(lab.put(feather)?)])
+        let plain = lab.render(state, 16, 16, false)?
+        let grade = parse_json(r#"{"temperature":0.9,"tint":0.1,"saturation":0.4,"hue":0,"exposure":0,"contrast":0,
+            "master":[0.25,0.5,0.75],"red":[0.25,0.7,0.75],"green":[0.25,0.5,0.75],"blue":[0.25,0.5,0.75]}"#)?
+        let state = edit(state, "layers/1/grade", grade)
+        let warm = lab.render(state, 16, 16, false)?
+        assert warm.at(1, 1) == background.at(1, 1)
+        assert warm.at(12, 10)[0] > plain.at(12, 10)[0]
+        let mid = warm.at(6, 8)[0]
+        assert mid > 30 && mid < warm.at(12, 8)[0]
+        let state = edit(state, "layers/1/lights", jlist([glow(0.8, 0.2, 0.94, [0.1, 0.7, 1.0]), glow(-0.6, -0.2, 0.5, [1.0, 0.6, 0.2])]))
+        let lit = lab.render(state, 16, 16, false)?
+        assert lit.at(2, 11) == background.at(2, 11)
+        assert lit.at(12, 8) != warm.at(12, 8)
+        assert lit.at(9, 8) != lit.at(14, 8)
+        assert lab.view(state, 16, 16, true)?.px == lit.px
+        assert lab.export(state)?.px == lit.px
+        let state = edit(state, "layers/1/visible", jbool(false))
+        assert lab.render(state, 16, 16, false)?.px == background.px
+    }
+}
+
+test "global lighting follows local edits" {
+    provide { Platform } {
+        let state = edit(one("aurora.png", 1024, 1536), "lights", jlist([glow(-0.3, 0.4, 0.3, [1.0, 0.8, 0.7])]))
+        let e = Engine.new(MODELS)
+        let frames: Vec<Pix> = []
+        for x in [-0.9f32, 0.9] {
+            let next = edit(state, "layers/0/lights", jlist([glow(x, 0.1, 0.9, [0.5, 0.9, 1.0])]))
+            frames.push(Scene.parse(next)?.render(mut e, ASSETS, 196, 294, true)?)
+        }
+        assert frames[0].px != frames[1].px
+    }
+}
+
+test "opposite lights swap highlights and shadows without moving edges" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let src = draw(100, 100, { x, y => if within(x, 9, 89) && within(y, 15, 78) { gray4(128) } else { [0, 0, 0, 0] } })
+        let state = edit(one(lab.put(src)?, 100, 100), "backdrop", jbool(false))
+        for target in ["lights", "layers/0/lights"] {
+            let left = lab.render(edit(state, target, jlist([glow(-1.0, 0.0, 0.9, [1.0, 1.0, 1.0])])), 100, 100, false)?
+            let right = lab.render(edit(state, target, jlist([glow(1.0, 0.0, 0.9, [1.0, 1.0, 1.0])])), 100, 100, false)?
+            assert left.at(20, 45)[0] > 128 && left.at(80, 45)[0] < 128
+            assert right.at(20, 45)[0] < 128 && right.at(80, 45)[0] > 128
+            let moved: u64 = 0
+            for y in 0..100u64 {
+                for x in 0..100u64 {
+                    let blank = src.at(x, y)[3] == 0
+                    if blank != (left.at(x, y) == gray4(255)) || blank != (right.at(x, y) == gray4(255)) { moved += 1 }
+                }
+            }
+            assert moved == 0
+        }
+    }
+}
+
+test "placement keeps skin under white and transparent ink" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let skin: [u8; 4] = [200, 140, 100, 255]
+        let ink = draw(4, 1, { x, _ => if x == 0 { gray4(255) } else if x == 1 { gray4(0) } else if x == 2 { [0, 0, 0, 0] } else { [128, 255, 0, 255] } })
+        let top = with(with(with(layer_json(lab.put(ink)?), "ink", jbool(true)), "flip", jbool(true)), "opacity", jnum(0.5))
+        let state = scene_json(4, 1, [layer_json(lab.put(Pix.filled(4, 1, skin))?), top])
+        let output = lab.open(text(lab.call("snapshot", on(state))?, "file")?)?
+        assert output.at(0, 0) == [150, 140, 50, 255]
+        assert output.at(1, 0) == skin
+        assert output.at(2, 0) == [100, 70, 50, 255]
+        assert output.at(3, 0) == skin
+        assert lab.render(state, 4, 1, true)?.px == output.px
+    }
+}
+
+priv fn traced(art: Pix, detail: f32, weight: f32, shade: f32) -> Pix fails { Bad } {
+    let out = Pix { w: art.w, h: art.h, px: art.px.clone() }
+    Stencil { detail, weight, shade }.apply(mut out)?
+    out
+}
+
+test "transfers separate contours weight and shading" {
+    let art = draw(48, 48, { x, _ => gray4(if x <= 6 { 255 } else if x <= 16 { 224 } else if x <= 28 { 255 } else { 20 }) })
+    let fine = traced(art, 1.0, 0.0, 0.0)?
+    let bold = traced(art, 0.0, 1.0, 0.0)?
+    let dots = traced(art, 1.0, 0.0, 0.8)?
+    assert fine.at(7, 0)[0] == 0
+    assert bold.at(7, 0)[0] == 255
+    assert fine.at(29, 0)[0] == 0
+    assert fine.at(30, 0)[0] == 255
+    assert bold.at(30, 0)[0] == 0
+    assert dots.at(1, 1) == gray4(255)
+    assert fine.at(40, 1)[0] == 255
+    assert dots.at(40, 1)[0] == 0
+    assert (try traced(art, 1.1, 0.0, 0.0)) is .Err(_)
+}
+
+priv fn pass_of(source: Pix, preserve: f32, pass: Pass) -> Pix fails { Bad } {
+    let out = Pix { w: source.w, h: source.h, px: source.px.clone() }
+    Stencil { preserve, detail: 0.1 }.draw(mut out, pass, .None)?
+    out
+}
+
+test "faint runs survive without promoting noise or shadow passes" {
+    let source = draw(32, 32, { x, y => gray4(if x == y || (x == 4 && y == 20) || x == 25 { 237 } else { 255 }) })
+    let legacy = pass_of(source, 0.0, .Complete)?
+    let restored = pass_of(source, 1.0, .Complete)?
+    for p in [[12u64, 12], [25, 8]] {
+        assert legacy.at(p[0], p[1])[0] == 255
+        assert restored.at(p[0], p[1])[0] == 0
+        assert pass_of(source, 1.0, .Outline)?.at(p[0], p[1])[0] == 0
+        assert pass_of(source, 1.0, .Shadows)?.at(p[0], p[1])[0] == 255
+        assert pass_of(source, 1.0, .Major)?.at(p[0], p[1])[0] == 255
+    }
+    assert restored.at(4, 20)[0] == 255
+    assert (try pass_of(source, 1.1, .Complete)) is .Err(_)
+}
+
+test "references are visible only on the canvas" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let photo = with(layer_json(lab.put(Pix.filled(8, 8, gray4(123)))?), "reference", jbool(true))
+        let scene = scene_json(8, 8, [layer_json(lab.put(Pix.filled(8, 8, gray4(31)))?), photo])
+        assert lab.render(scene, 8, 8, false)?.at(0, 0)[0] == 123
+        assert lab.export(scene)?.at(0, 0)[0] == 31
+    }
+}

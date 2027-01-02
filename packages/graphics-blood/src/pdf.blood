@@ -1,0 +1,115 @@
+namespace ink
+
+// Blood has no PDF writer, so this one covers the few objects a print needs.
+
+pub struct Pdf { bytes: Vec<u8>, offsets: Vec<[u64; 2]> }
+
+pub fn Pdf.new() -> Pdf {
+    let p = Pdf { bytes: [], offsets: [] }
+    p.add("%PDF-1.7\n%")
+    p.bytes.push_bytes([0x80, 0x80, 0x80, 0x80, 10])
+    p
+}
+
+priv fn Pdf.add(mut p: Pdf, text: str) { p.bytes.push_bytes(std.bytes.of_str(text)) }
+
+priv fn Pdf.object(mut p: Pdf, id: u64, body: str) {
+    p.offsets.push([id, p.bytes.len()])
+    p.add("$id 0 obj\n$body\nendobj\n")
+}
+
+priv fn Pdf.stream(mut p: Pdf, id: u64, keys: str, data: [u8]) {
+    p.offsets.push([id, p.bytes.len()])
+    p.add("$id 0 obj\n<<\n  /Length ${data.len()}$keys\n>>\nstream\n")
+    p.bytes.push_bytes(data)
+    p.add("\nendstream\nendobj\n")
+}
+
+priv fn Pdf.finish(mut p: Pdf) {
+    p.offsets.sort_by({ a, b => a[0].cmp(b[0]) })
+    let start = p.bytes.len()
+    let size = p.offsets[p.offsets.len() - 1][0] + 1
+    p.add("xref\n0 $size\n")
+    let next: u64 = 0
+    for id in 0..size {
+        if next < p.offsets.len() && p.offsets[next][0] == id {
+            let digits = "${10_000_000_000 + p.offsets[next][1]}"
+            p.add("${digits[1..]} 00000 n\r\n")
+            next += 1
+        } else {
+            p.add("0000000000 65535 f\r\n")
+        }
+    }
+    p.add("trailer\n<<\n  /Size $size\n  /Root 1 0 R\n>>\nstartxref\n$start\n%%EOF")
+}
+
+/// One bit per printer dot. A dot prints when any pixel under it has ink.
+priv fn dots(p: Pix, c: Crop, w: u64, h: u64) -> Vec<u8> {
+    let line = div_ceil(w, 8)
+    let out: Vec<u8> = Vec.filled(line * h, 255)
+    for y in 0..h {
+        let top = y * c.h / h
+        let low = umax((y + 1) * c.h / h, top + 1)
+        for x in 0..w {
+            let left = x * c.w / w
+            let right = umax((x + 1) * c.w / w, left + 1)
+            if any_ink(p, c.x + left, c.y + top, c.x + right, c.y + low) { out[y * line + x / 8] &= ~(128u8 >> (x % 8).to_u8()) }
+        }
+    }
+    out
+}
+
+priv fn any_ink(p: Pix, x0: u64, y0: u64, x1: u64, y1: u64) -> bool {
+    for y in y0..y1 { for x in x0..x1 { if is_ink(p, x, y) { return true } } }
+    false
+}
+
+priv fn colors(p: Pix, c: Crop) -> Vec<u8> {
+    let out = Vec.with_capacity_u8(c.w * c.h * 3)
+    for y in c.y..c.y + c.h {
+        for x in c.x..c.x + c.w {
+            let v = p.at(x, y)
+            out.push_bytes([v[0], v[1], v[2]])
+        }
+    }
+    out
+}
+
+pub fn Plan.embed(s: Plan, mut pdf: Pdf, p: Pix, id: u64) {
+    let (w, h) = (s.crop.w, s.crop.h)
+    let format = "\n  /BitsPerComponent 8\n  /ColorSpace /DeviceRGB"
+    let raw: Vec<u8> = []
+    if s.thermal is .Some(dpi) {
+        let r = s.raster(dpi)
+        w = r[0]
+        h = r[1]
+        format = "\n  /BitsPerComponent 1\n  /ColorSpace /DeviceGray"
+        raw = dots(p, s.crop, w, h)
+    } else {
+        raw = colors(p, s.crop)
+    }
+    let data = std.compress.deflate.deflate_zlib_level(raw, 1)
+    pdf.stream(id, "\n  /Type /XObject\n  /Subtype /Image\n  /Filter /FlateDecode\n  /Width $w\n  /Height $h$format", data)
+}
+
+/// Adds the pages and closes the file.
+pub fn Plan.pages(s: Plan, mut pdf: Pdf) {
+    let batch = s.cols * s.rows
+    let count = if s.separate { batch * 3 } else { batch }
+    pdf.object(1, "<<\n  /Type /Catalog\n  /Pages 2 0 R\n>>")
+    pdf.object(6, "<<\n  /Type /Font\n  /Subtype /Type1\n  /BaseFont /Helvetica\n>>")
+    let kids = ""
+    for i in 0..count { kids.push("${7 + i * 2} 0 R ") }
+    pdf.object(2, "<<\n  /Type /Pages\n  /Kids [$kids]\n  /Count $count\n>>")
+    let pt: f32 = 72.0 / 25.4
+    let size = "${pdf_number(s.paper_w * pt)} ${pdf_number(s.paper_h * pt)}"
+    let names = ["Outline", "Details", "Shadows"]
+    for i in 0..count {
+        let art = 3 + i / batch
+        let content = 8 + 2 * i
+        pdf.object(content - 1, "<<\n  /Type /Page\n  /Parent 2 0 R\n  /MediaBox [0 0 $size]\n  /Contents $content 0 R\n  /Resources <<\n    /Font << /F 6 0 R >>\n    /XObject << /Art $art 0 R >>\n  >>\n>>")
+        let page = s.sheet(i % s.cols, i % batch / s.cols, if s.separate { names[i / batch] } else { "" })
+        pdf.stream(content, "", std.bytes.of_str(page))
+    }
+    pdf.finish()
+}

@@ -1,0 +1,95 @@
+namespace ink
+
+// The history of a project as an animated PNG.
+
+const MOVIE_EDGE: u64 = 1280
+
+/// Centers a frame of another shape on white.
+priv fn letterbox(move p: Pix, w: u64, h: u64) -> Pix {
+    if p.w == w && p.h == h { return p }
+    let a = w.to_f64() / p.w.to_f64()
+    let b = h.to_f64() / p.h.to_f64()
+    let ratio = if a < b { a } else { b }
+    let small = p.resize(umax((p.w.to_f64() * ratio).round().to_u64(), 1), umax((p.h.to_f64() * ratio).round().to_u64(), 1), .Triangle)
+    let out = Pix.filled(w, h, [255, 255, 255, 255])
+    let left = (w - small.w) / 2
+    let top = (h - small.h) / 2
+    for y in 0..small.h { for x in 0..small.w { out.set(x + left, y + top, small.at(x, y)) } }
+    out
+}
+
+/// RGB rows that hold the difference from the pixel on the left.
+priv fn frame_rows(p: Pix) -> Vec<u8> {
+    let raw = Vec.with_capacity_u8((p.w * 3 + 1) * p.h)
+    for y in 0..p.h {
+        raw.push_byte(1)
+        let left: [u8; 4] = [0, 0, 0, 0]
+        for x in 0..p.w {
+            let c = p.at(x, y)
+            for k in 0..3u64 { raw.push_byte(c[k].wrapping_sub(left[k])) }
+            left = c
+        }
+    }
+    raw
+}
+
+priv fn write_movie(mut e: Engine, root: str, fd: std.os.Fd, scenes: [Scene], sizes: [[u64; 2]])
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let last = scenes.len() - 1
+    let w = sizes[last][0]
+    let h = sizes[last][1]
+    let out: Vec<u8> = []
+    png_start(mut out, w, h, 2)
+    let animation: Vec<u8> = []
+    push_be(mut animation, scenes.len(), 4)
+    push_be(mut animation, 0, 4)
+    png_chunk(mut out, "acTL", animation)
+    let sequence: u64 = 0
+    for i in 0..scenes.len() {
+        let control: Vec<u8> = []
+        push_be(mut control, sequence, 4)
+        push_be(mut control, w, 4)
+        push_be(mut control, h, 4)
+        push_be(mut control, 0, 8)
+        push_be(mut control, if i == last { 1500 } else { 350 }, 2)
+        push_be(mut control, 1000, 2)
+        push_be(mut control, 0, 2)
+        sequence += 1
+        png_chunk(mut out, "fcTL", control)
+        let frame = letterbox(scenes[i].render(mut e, root, sizes[i][0], sizes[i][1], false)?, w, h)
+        // Only fdAT carries a sequence number, outside its zlib stream.
+        let data: Vec<u8> = []
+        if i > 0 {
+            push_be(mut data, sequence, 4)
+            sequence += 1
+        }
+        let _ = std.compress.deflate.deflate_zlib_level_into(frame_rows(frame), 1, mut data)
+        png_chunk(mut out, if i == 0 { "IDAT" } else { "fdAT" }, data)
+        write_part(fd, out)?
+        out.clear()
+    }
+    png_chunk(mut out, "IEND", [])
+    write_part(fd, out)?
+}
+
+pub fn Engine.timelapse(mut e: Engine, root: str, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let frames = items(req, "frames") catch { _ => fail Bad { message: "Choose between 2 and 60 history steps" } }
+    if frames.len() < 2 || frames.len() > 60 { fail Bad { message: "Choose between 2 and 60 history steps" } }
+    let scenes: Vec<Scene> = []
+    let sizes: Vec<[u64; 2]> = []
+    let hidden: Vec<str> = []
+    for i in 0..frames.len() {
+        let .Some(f) = frames.at_view(i) else { continue }
+        let s = Scene.parse(f)?
+        sizes.push(s.size(MOVIE_EDGE)?)
+        for l in s.layers { if l.reference { hidden.push(l.file.clone()) } }
+        scenes.push(move s)
+    }
+    for s in mut scenes { s.layers.retain({ l => !hidden.contains(l.file) }) }
+    let path = "$root/Inkform-timelapse-${new_id()}.png"
+    let fd = create_new(path)?
+    let result = try write_movie(mut e, root, fd, scenes, sizes)
+    settle(path, move fd, result)?
+    Obj.new().text("path", path).done()
+}

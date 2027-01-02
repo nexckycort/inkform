@@ -1,0 +1,50 @@
+namespace ink
+
+pub struct Scaled { image: Pix, hole: Gray }
+
+/// Shrinks an image with its hole. The hole grows by one cell so no marked pixel is lost.
+pub fn shrink(image: Pix, hole: Gray, w: u64, h: u64) -> Scaled {
+    let marks = Gray.filled(w, h, 0)
+    for y in 0..hole.h {
+        for x in 0..hole.w {
+            if hole.at(x, y) > 0 { marks.px[y * h / hole.h * w + x * w / hole.w] = 255 }
+        }
+    }
+    Scaled { image: image.resize(w, h, .Triangle), hole: grow(marks) }
+}
+
+priv fn grow(marks: Gray) -> Gray {
+    let out = Gray.filled(marks.w, marks.h, 0)
+    for y in 0..marks.h {
+        for x in 0..marks.w {
+            for v in sub0(y, 1)..umin(y + 2, marks.h) {
+                for u in sub0(x, 1)..umin(x + 2, marks.w) {
+                    if marks.at(u, v) > 0 { out.px[y * marks.w + x] = 255 }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn widen_lines(from: Gray, radius: u64, count: u64, step: u64, line: u64, lines: u64) -> Gray {
+    let out = Gray { w: from.w, h: from.h, px: from.px.clone() }
+    for l in 0..lines {
+        for i in 0..count {
+            let at = l * line + i * step
+            if from.px[at] == 0 { continue }
+            if i > 0 && i + 1 < count && from.px[at - step] != 0 && from.px[at + step] != 0 {
+                out.px[at] = 255
+                continue
+            }
+            for j in sub0(i, radius)..umin(i + radius + 1, count) { out.px[l * line + j * step] = 255 }
+        }
+    }
+    out
+}
+
+/// Widens a cutout so its soft rim is rebuilt too.
+pub fn around_subject(subject: Gray, radius: u64) -> Gray {
+    let rows = widen_lines(subject, radius, subject.w, 1, subject.w, subject.h)
+    widen_lines(rows, radius, subject.h, subject.w, 1, subject.w)
+}

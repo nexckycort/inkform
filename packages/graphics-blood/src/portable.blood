@@ -1,0 +1,193 @@
+namespace ink
+
+// A project in one file: a magic word, the history as JSON and every image with its length.
+
+const MAGIC: str = "INKFORM1"
+const FILE_LIMIT: u64 = 256 * 1024 * 1024
+const MANIFEST: u64 = 4 * 1024 * 1024
+
+pub fn push_le(mut out: Vec<u8>, v: u64, n: u64) {
+    for i in 0..n { out.push_byte((v >> (8 * i) & 255).to_u8()) }
+}
+
+/// Names of all images in the history, sorted and without repeats.
+priv fn assets(data: std.json.Value) -> Vec<str> fails { Bad } {
+    let entries = items(data, "entries")?
+    let index = index_of(data, "index") ?? std.u64.MAX
+    if entries.len() == 0 || entries.len() > 60 || index >= entries.len() { fail Bad { message: "Invalid project history" } }
+    let out: Vec<str> = []
+    for i in 0..entries.len() {
+        let .Some(entry) = entries.at_view(i) else { continue }
+        let scene = Scene.parse(need(entry, "scene")?)?
+        let _ = scene.size(4096)?
+        if scene.layers.len() == 0 { fail Bad { message: "Missing layers" } }
+        for l in scene.layers {
+            for name in l.sources() {
+                if stem_of(name).is_none() { fail Bad { message: "Invalid asset" } }
+                out.push(name.clone())
+            }
+        }
+    }
+    out.sort()
+    out.dedup()
+    out
+}
+
+pub fn write_part(fd: std.os.Fd, bytes: [u8]) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.write_all(fd, bytes) catch { _ => fail Bad { message: "Cannot write the file" } }
+}
+
+priv fn write_project(root: str, fd: std.os.Fd, files: [str], manifest: [u8]) needs { std.sys.Fs } fails { Bad } {
+    let head = std.slice.to_vec(std.bytes.of_str(MAGIC))
+    push_le(mut head, manifest.len(), 4)
+    write_part(fd, head)?
+    write_part(fd, manifest)?
+    let total = 12 + manifest.len()
+    let pixels: u64 = 0
+    for name in files {
+        let bytes = read_bytes(file(root, name)?)?
+        let size = image.inspect(bytes, image.Caps {}) catch { _ => fail Bad { message: "Cannot decode image" } }
+        pixels += size.w.to_u64() * size.h.to_u64()
+        if pixels > 256_000_000 || umax(size.w.to_u64(), size.h.to_u64()) > 4096 { fail Bad { message: "Project images too large" } }
+        total += bytes.len() + 4
+        if total > FILE_LIMIT { fail Bad { message: "Project exceeds 256 MiB" } }
+        let length: Vec<u8> = []
+        push_le(mut length, bytes.len(), 4)
+        write_part(fd, length)?
+        write_part(fd, bytes)?
+    }
+    std.sys.Fs.sync(fd, .Ordered) catch { _ => fail Bad { message: "Cannot write the file" } }
+}
+
+pub fn create_new(path: str) -> std.os.Fd needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.open(path, .CreateNew) catch { _ => fail Bad { message: "Cannot create $path" } }
+}
+
+/// Closes a new file, and removes it when writing it failed.
+pub fn settle(path: str, move fd: std.os.Fd, result: Result<(), Bad>) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.close(move fd) catch { _ => () }
+    if result is .Err(Bad { message }) {
+        remove_file(path) catch { _ => () }
+        fail Bad { message: message.clone() }
+    }
+}
+
+priv fn pack_project(root: str, data: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let files = assets(data)?
+    let text = canonical(data)
+    let manifest = std.bytes.of_str(text)
+    if manifest.len() > MANIFEST { fail Bad { message: "History too large" } }
+    let name = "Inkform-${new_id()}.inkform"
+    let fd = create_new("$root/$name")?
+    let result = try write_project(root, fd, files, manifest)
+    settle("$root/$name", move fd, result)?
+    Obj.new().text("name", name).done()
+}
+
+/// Reads a file from the start and fails past its end.
+pub struct Reader { bytes: Vec<u8>, at: u64 = 0 }
+
+pub fn Reader.take(mut r: Reader, n: u64) -> [u8] from { r } fails { Bad } {
+    if n > r.bytes.len() - r.at { fail Bad { message: "Unexpected end of file" } }
+    r.at += n
+    r.bytes.view_of()[r.at - n..r.at]
+}
+
+pub fn Reader.be(mut r: Reader, n: u64) -> u64 fails { Bad } {
+    let v: u64 = 0
+    for b in r.take(n)? { v = v << 8 | b.to_u64() }
+    v
+}
+
+priv fn Reader.length(mut r: Reader) -> u64 fails { Bad } {
+    let v: u64 = 0
+    let b = r.take(4)?
+    for i in 0..4u64 { v |= b[i].to_u64() << (8 * i) }
+    v
+}
+
+pub fn open_limited(path: str, what: str) -> Reader needs { std.sys.Fs } fails { Bad } {
+    let stat = std.sys.Fs.stat(path) catch { _ => fail Bad { message: "Cannot read $path" } }
+    if stat.len > FILE_LIMIT { fail Bad { message: "$what exceeds 256 MiB" } }
+    Reader { bytes: read_bytes(path)? }
+}
+
+priv fn read_manifest(mut r: Reader) -> std.json.Value fails { Bad } {
+    if std.text.from_utf8_lossy(r.take(8)?) != MAGIC { fail Bad { message: "Invalid Inkform file" } }
+    let n = r.length()?
+    if n > MANIFEST { fail Bad { message: "History too large" } }
+    parse_json(std.text.from_utf8_lossy(r.take(n)?))?
+}
+
+priv struct Renamed { from: str, to: str }
+
+/// File names in the archive only identify references. Every image gets a new local name.
+priv fn restore_images(root: str, data: std.json.Value, mut r: Reader, mut done: Vec<Renamed>)
+    needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let pixels: u64 = 0
+    for name in assets(data)? {
+        let n = r.length()?
+        if n == 0 || n > 80 * 1024 * 1024 { fail Bad { message: "Invalid project image length" } }
+        let bytes = r.take(n)?
+        let head = image.inspect(bytes, image.Caps {}) catch { _ => fail Bad { message: "Cannot decode image" } }
+        let (w, h) = (head.w.to_u64(), head.h.to_u64())
+        pixels += w * h
+        if !(head.format is .Png) || umin(w, h) == 0 || umax(w, h) > 4096 || pixels > 256_000_000 {
+            fail Bad { message: "Project images too large" }
+        }
+        done.push(Renamed { from: name.clone(), to: store(root, decode(bytes)?)? })
+    }
+    if r.at != r.bytes.len() { fail Bad { message: "Unexpected project data" } }
+}
+
+priv fn rename_layer(l: std.json.Value, done: [Renamed]) -> std.json.Value {
+    let out = l.clone()
+    for key in ["file", "mask", "skinMask"] {
+        let .Some(old) = text_opt(l, key) else { continue }
+        for d in done { if d.from == old { out = with(out, key, jstr(d.to)) } }
+    }
+    out
+}
+
+priv fn rename_all(data: std.json.Value, done: [Renamed]) -> std.json.Value fails { Bad } {
+    let entries = items(data, "entries")?
+    let out: Vec<std.json.Value> = []
+    for i in 0..entries.len() {
+        let .Some(entry) = entries.at_view(i) else { continue }
+        let scene = need(entry, "scene")?
+        let layers = items(scene, "layers")?
+        let list: Vec<std.json.Value> = []
+        for k in 0..layers.len() { if layers.at_view(k) is .Some(l) { list.push(rename_layer(l, done)) } }
+        out.push(with(entry, "scene", with(scene, "layers", jlist(move list))))
+    }
+    with(data, "entries", jlist(move out))
+}
+
+pub fn portable(root: str, op: str, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let path = "$root/incoming.inkform"
+    if op == "pack" { return pack_project(root, need(req, "data")?)? }
+    if op == "discard" {
+        if exists(path) { remove_file(path)? }
+        return jbool(true)
+    }
+    let r = open_limited(path, "Project")?
+    let manifest = read_manifest(mut r)?
+    if op == "inspect" { return manifest }
+    if canonical(manifest) != canonical(need(req, "manifest")?) { fail Bad { message: "Project changed. Open the file again." } }
+    let done: Vec<Renamed> = []
+    restore_images(root, manifest, mut r, mut done) catch {
+        Bad { message } => {
+            for d in done { drop_image(root, d.to) }
+            fail Bad { message }
+        },
+    }
+    rename_all(manifest, done)?
+}
+
+pub fn drop_image(root: str, name: str) needs { std.sys.Fs } {
+    let path = "$root/$name"
+    remove_file(with_extension(path, "preview.png")) catch { _ => () }
+    remove_file(path) catch { _ => () }
+}

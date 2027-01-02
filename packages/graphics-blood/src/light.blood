@@ -1,0 +1,295 @@
+namespace ink
+
+const RELIEF: f32 = 0.42
+const FORM: f32 = 1.5
+const FALLOFF: f32 = 0.16
+// Keep in sync with lampReach in packages/core.
+pub const LAMP_REACH: f32 = 0.75
+const RIM: f32 = 520.0
+const GLOW: f32 = 2.4
+const GLOW_SPREAD: f32 = 0.055
+const MARCH: u64 = 20
+
+@derive(Copy, Eq)
+pub struct Light {
+    x: f32
+    y: f32
+    // Runs from behind the subject at -1 to in front of it at 1.
+    z: Option<f32>
+    power: f32
+    color: [f32; 3]
+}
+
+pub fn parse_lights(v: std.json.Value) -> Vec<Light> fails { Bad } {
+    let out: Vec<Light> = []
+    for i in 0..v.len() {
+        if v.at_view(i) is .Some(l) {
+            out.push(Light {
+                x: num(l, "x")?,
+                y: num(l, "y")?,
+                z: num_opt(l, "z")?,
+                power: num(l, "power")?,
+                color: triple(l, "color")?,
+            })
+        }
+    }
+    out
+}
+
+pub fn any_on(lights: Vec<Light>) -> bool { lights.any({ l => l.power > 0.0 }) }
+
+pub fn Light.depth(l: Light) -> f32 {
+    match l.z {
+        .Some(z) => z,
+        .None => fmax(1.0 - l.x * l.x - l.y * l.y, 0.0).sqrt(),
+    }
+}
+
+priv fn position(l: Light, width: f32, height: f32) -> [f32; 3] {
+    let z = l.depth()
+    [
+        (0.5 + l.x * LAMP_REACH) * width,
+        (0.5 + l.y * LAMP_REACH) * height,
+        if z < 0.0 { RELIEF * (1.1 + z * 0.95) } else { RELIEF * 1.1 + z * 0.85 },
+    ]
+}
+
+/// Tables between sRGB bytes and linear light.
+pub struct Tones { linear: Vec<f32>, encoded: Vec<u8> }
+
+pub fn Tones.new() -> Tones {
+    let linear: Vec<f32> = []
+    for i in 0..256u64 { linear.push((i.to_f32() / 255.0).pow(2.2)) }
+    let encoded: Vec<u8> = []
+    for i in 0..4096u64 { encoded.push(((i.to_f32() / 4095.0).pow(1.0 / 2.2) * 255.0 + 0.5).to_u8()) }
+    Tones { linear: move linear, encoded: move encoded }
+}
+
+/// Everything about a surface that stays the same while a lamp moves.
+pub struct Relief {
+    width: u64
+    height: u64
+    form: Vec<f32>
+    solid: Vec<f32>
+    rise: Vec<f32>
+    slope: Vec<[f32; 2]>
+}
+
+pub fn Relief.new(s: Surface, step: u64) -> Relief {
+    let w = div_ceil(s.width, step)
+    let h = div_ceil(s.height, step)
+    let edge = umax(w, h).to_f32()
+    let form = Vec.with_capacity<f32>(w * h)
+    for y in 0..h {
+        for x in 0..w {
+            form.push(s.at((x.to_f32() + 0.5) / w.to_f32(), (y.to_f32() + 0.5) / h.to_f32()))
+        }
+    }
+    box_blur(mut form, w, h, (edge / 130.0).round().to_u64())
+    let solid = form.clone()
+    if s.paper is .Some(paper) {
+        for y in 0..h {
+            for x in 0..w {
+                let c = paper.at((x.to_f32() + 0.5) / w.to_f32(), (y.to_f32() + 0.5) / h.to_f32())
+                solid[y * w + x] = fmax(form[y * w + x] - c[2], 0.0) * (1.0 - c[0])
+            }
+        }
+    }
+    let rise = solid.clone()
+    box_blur(mut rise, w, h, (edge / 45.0).round().to_u64())
+    for i in 0..w * h { rise[i] = fmax(solid[i] - rise[i], 0.0) }
+    let slope = Vec.with_capacity<[f32; 2]>(w * h)
+    for y in 0..h {
+        for x in 0..w {
+            let l = sub0(x, 1)
+            let r = umin(x + 1, w - 1)
+            let t = sub0(y, 1)
+            let b = umin(y + 1, h - 1)
+            slope.push([
+                (form[y * w + r] - form[y * w + l]) * FORM * edge / umax(r - l, 1).to_f32(),
+                (form[b * w + x] - form[t * w + x]) * FORM * edge / umax(b - t, 1).to_f32(),
+            ])
+        }
+    }
+    Relief { width: w, height: h, form: move form, solid: move solid, rise: move rise, slope: move slope }
+}
+
+/// Smooth light multipliers computed from depth, so artwork lines cannot create false edges.
+pub struct Shade {
+    width: u64
+    height: u64
+    gain: Vec<[f32; 3]>
+    wall: Option<Vec<[f32; 3]>>
+}
+
+/// One lamp with the values that do not change between cells.
+@derive(Copy)
+priv struct Lamp {
+    at: [f32; 3]
+    behind: f32
+    strength: f32
+    rim: f32
+    tint: [f32; 3]
+    pure: f32
+    paint: f32
+}
+
+priv fn lamp(l: Light, width: f32, height: f32) -> Lamp {
+    let at = position(l, width, height)
+    let reach = 1.0 + (square(at[0] - 0.5 * width) + square(at[1] - 0.5 * height) + square(at[2] - 0.5 * RELIEF)) / FALLOFF
+    let behind = fmax(-l.depth(), 0.0)
+    let tint: [f32; 3] = [l.color[0] * l.color[0], l.color[1] * l.color[1], l.color[2] * l.color[2]]
+    let pure = 1.0 - fmin(fmin(fmin(1.0, tint[0]), tint[1]), tint[2])
+    Lamp {
+        at, behind, tint, pure,
+        strength: l.power * 1.5 * reach.pow(0.85) * (1.0 - 0.5 * behind),
+        rim: l.power * RIM * behind,
+        paint: l.power * (1.0 - 0.55 * pure),
+    }
+}
+
+priv fn add_light(mut gain: [[f32; 3]], relief: Relief, shadow: Vec<f32>, l: Lamp) {
+    let w = relief.width
+    let edge = umax(w, relief.height).to_f32()
+    for i in 0..gain.len() {
+        let g = relief.slope[i]
+        let rx = l.at[0] - ((i % w).to_f32() + 0.5) / edge
+        let ry = l.at[1] - ((i / w).to_f32() + 0.5) / edge
+        let rz = l.at[2] - relief.form[i] * RELIEF
+        let distance = rx * rx + ry * ry + rz * rz
+        let facing = (rz - g[0] * rx - g[1] * ry) / ((1.0 + g[0] * g[0] + g[1] * g[1]) * fmax(distance, 0.000_001)).sqrt()
+        let wrapped = fmax((facing + 0.12) / 1.12, 0.0)
+        let amount = l.strength * wrapped * shadow[i] / (1.0 + distance / FALLOFF)
+            + l.rim * relief.rise[i] * relief.rise[i] / (1.0 + (distance - rz * rz) / FALLOFF)
+        let o = gain[i]
+        gain[i] = [o[0] + amount * l.tint[0], o[1] + amount * l.tint[1], o[2] + amount * l.tint[2]]
+    }
+}
+
+priv fn add_wall(mut wall: [[f32; 3]], w: u64, h: u64, shadow: Vec<f32>, l: Lamp) {
+    let edge = umax(w, h).to_f32()
+    for i in 0..wall.len() {
+        let rx = l.at[0] - ((i % w).to_f32() + 0.5) / edge
+        let ry = l.at[1] - ((i / w).to_f32() + 0.5) / edge
+        let across = rx * rx + ry * ry
+        let distance = across + l.at[2] * l.at[2]
+        let facing = l.at[2] / distance.sqrt()
+        let open = shadow[i] + (1.0 - shadow[i]) * l.behind
+        let front = l.strength * 1.3 * (1.0 - 0.55 * l.pure) * facing / (1.0 + distance / FALLOFF)
+        let glow = l.paint * GLOW / square(1.0 + across / GLOW_SPREAD)
+        let amount = open * (front + (glow - front) * l.behind)
+        let o = wall[i]
+        wall[i] = [o[0] + amount * l.tint[0], o[1] + amount * l.tint[1], o[2] + amount * l.tint[2]]
+    }
+}
+
+pub fn Shade.new(relief: Relief, lights: Vec<Light>, paper: bool, backdrop: bool) -> Option<Shade> {
+    let key: f32 = 0.0
+    let total: f32 = 0.0
+    let drama: f32 = 0.0
+    for i in 0..umin(lights.len(), 2) {
+        let l = lights[i]
+        if l.power > 0.0 {
+            key = fmax(key, l.power)
+            total += l.power
+            drama += l.power * clampf(1.0 - l.depth(), 0.0, 2.0)
+        }
+    }
+    if key == 0.0 { return .None }
+    let w = relief.width
+    let h = relief.height
+    let edge = umax(w, h).to_f32()
+    // Front light fills shadows. Beside or behind the subject they fall close to black.
+    let ambient = 1.0 - (1.0 - 0.14 * (-1.1 * (drama / total)).exp()) * fmin(key, 1.0)
+    let gain: Vec<[f32; 3]> = Vec.filled(w * h, [ambient, ambient, ambient])
+    let wall: Vec<[f32; 3]> = []
+    let walled = backdrop && paper
+    if walled { wall = gain.clone() }
+    for i in 0..umin(lights.len(), 2) {
+        if lights[i].power <= 0.0 { continue }
+        let l = lamp(lights[i], w.to_f32() / edge, h.to_f32() / edge)
+        let shadow = shadows(relief.solid, w, h, l.at)
+        box_blur(mut shadow, w, h, (edge / 100.0).round().to_u64())
+        add_light(mut gain, relief, shadow, l)
+        if walled { add_wall(mut wall, w, h, shadow, l) }
+    }
+    .Some(Shade { width: w, height: h, gain: move gain, wall: if walled { .Some(move wall) } else { .None } })
+}
+
+@inline
+pub fn Shade.apply(s: Shade, paper: Option<Paper>, tones: Tones, u: f32, v: f32, mut p: [u8; 4]) {
+    let gain = sample3(s.width, s.height, s.gain, u, v)
+    let white = bmin(bmin(p[0], p[1]), p[2]).to_f32()
+    let keep: f32 = 0.0
+    let wall: [f32; 3] = [1.0, 1.0, 1.0]
+    if paper is .Some(sheet) {
+        if s.wall is .Some(cells) {
+            let c = sheet.at(u, v)
+            let pale = clampf((white - 120.0) / 110.0, 0.0, 1.0)
+            keep = fmax(c[0], c[1] * pale)
+            wall = sample3(s.width, s.height, cells, u, v)
+        } else if white > 200.0 {
+            keep = fmin((white - 200.0) / 46.0, 1.0) * sheet.at(u, v)[0]
+        }
+    }
+    for c in 0..3u64 {
+        let g = gain[c] + (wall[c] - gain[c]) * keep
+        let value = tones.linear[p[c].to_u64()]
+        let lit = if g > 1.0 { value * g / (1.0 + value * (g - 1.0)) } else { value * g }
+        p[c] = tones.encoded[(lit * 4095.0 + 0.5).to_u64()]
+    }
+}
+
+/// Marches from each point toward the light and softens shadows with distance.
+priv fn shadows(form: Vec<f32>, w: u64, h: u64, at: [f32; 3]) -> Vec<f32> {
+    let edge = umax(w, h).to_f32()
+    let sw = div_ceil(w, 2)
+    let sh = div_ceil(h, 2)
+    let small = Vec.with_capacity<f32>(sw * sh)
+    for y in 0..sh {
+        for x in 0..sw {
+            let px = (x * 2).to_f32() + 0.5
+            let py = (y * 2).to_f32() + 0.5
+            let start = form[y * 2 * w + x * 2] * RELIEF
+            let rx = at[0] * edge - px
+            let ry = at[1] * edge - py
+            let open: f32 = 1.0
+            for step in 1..MARCH + 1 {
+                let t = (step.to_f32() / MARCH.to_f32()).pow(1.5)
+                let qx = px + rx * t
+                let qy = py + ry * t
+                if qx < 0.0 || qy < 0.0 || qx >= w.to_f32() || qy >= h.to_f32() { break }
+                let height = start + (at[2] - start) * t
+                let blocker = form[qy.to_u64() * w + qx.to_u64()] * RELIEF
+                open = fmin(open, 1.0 - (blocker - height - 0.012) / (0.035 + 0.16 * t))
+            }
+            small.push(clampf(open, 0.0, 1.0))
+        }
+    }
+    let full = Vec.with_capacity<f32>(w * h)
+    for y in 0..h {
+        for x in 0..w { full.push(small[y / 2 * sw + x / 2]) }
+    }
+    full
+}
+
+/// Two box passes on each axis.
+pub fn box_blur(mut values: Vec<f32>, w: u64, h: u64, radius: u64) {
+    if radius == 0 { return }
+    let line: Vec<f32> = Vec.filled(umax(w, h), 0.0)
+    for _ in 0..2u64 {
+        for y in 0..h { smooth(mut values, y * w, 1, w, radius, mut line) }
+        for x in 0..w { smooth(mut values, x, w, h, radius, mut line) }
+    }
+}
+
+priv fn smooth(mut values: [f32], start: u64, stride: u64, len: u64, r: u64, mut line: [f32]) {
+    for i in 0..len { line[i] = values[start + i * stride] }
+    let sum: f32 = 0.0
+    for _ in 0..r { sum += line[0] }
+    for i in 0..r + 1 { sum += line[umin(i, len - 1)] }
+    for i in 0..len {
+        values[start + i * stride] = sum / (2 * r + 1).to_f32()
+        sum += line[umin(i + r + 1, len - 1)] - line[sub0(i, r)]
+    }
+}

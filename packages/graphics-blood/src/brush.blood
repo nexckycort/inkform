@@ -1,0 +1,156 @@
+namespace ink
+
+@derive(Copy, Eq)
+pub enum Tip { Pen, Pencil, Shade }
+
+pub struct Stroke {
+    size: f32
+    points: Vec<[f32; 2]>
+    pressures: Vec<f32>
+    restore: bool
+}
+
+pub fn parse_strokes(v: std.json.Value) -> Vec<Stroke> fails { Bad } {
+    if !v.is_array() { fail Bad { message: "Invalid brush settings" } }
+    let out: Vec<Stroke> = []
+    for i in 0..v.len() {
+        let .Some(s) = v.at_view(i) else { continue }
+        let list = items(s, "points")?
+        let points: Vec<[f32; 2]> = []
+        for k in 0..list.len() {
+            if list.at_view(k) is .Some(p) {
+                let f = floats(p, "points", 2)?
+                points.push([f[0], f[1]])
+            }
+        }
+        let pressures: Vec<f32> = []
+        if has(s, "pressures") {
+            let p = items(s, "pressures")?
+            pressures = floats(p, "pressures", p.len())?
+        }
+        out.push(Stroke { size: num(s, "size")?, points: move points, pressures: move pressures, restore: flag(s, "restore")? })
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn grain(col: u64, row: u64) -> f32 {
+    let n = (col.to_u32() * 1337 ^ row.to_u32() * 571) * 2_654_435_761
+    (n >> 24).to_f32()
+}
+
+@derive(Copy)
+priv struct Dab { x: f32, y: f32, r: f32 }
+
+/// Draws the capsule between two dabs of the brush.
+priv fn stamp(mut out: Gray, from: Dab, to: Dab, tip: Tip, neutral: u8, target: u8) {
+    let dx = to.x - from.x
+    let dy = to.y - from.y
+    let distance = dx * dx + dy * dy
+    let pad = fmax(to.r, from.r) + 0.5
+    let left = (fmin(from.x, to.x) - pad).to_u64()
+    let right = umin((fmax(from.x, to.x) + pad).ceil().to_u64(), out.w)
+    let top = (fmin(from.y, to.y) - pad).to_u64()
+    let bottom = umin((fmax(from.y, to.y) + pad).ceil().to_u64(), out.h)
+    let base = neutral.to_f32()
+    for row in top..umax(bottom, top) {
+        let v = row.to_f32() + 0.5 - from.y
+        for col in left..umax(right, left) {
+            let u = col.to_f32() + 0.5 - from.x
+            let t = if distance == 0.0 { 1.0 } else { clampf((u * dx + v * dy) / distance, 0.0, 1.0) }
+            let radius = from.r + (to.r - from.r) * t
+            let far = square(u - t * dx) + square(v - t * dy)
+            if far >= square(radius + 0.5) { continue }
+            let edge = radius + 0.5 - far.sqrt()
+            let amount = match tip {
+                .Pen => fmin(edge, 1.0),
+                .Pencil => fmin(edge, 1.0) * (0.52 + grain(col, row) / 540.0),
+                .Shade => fmin(edge / radius, 1.0) * 0.48,
+            }
+            let shade = (base + (target.to_f32() - base) * amount).round().to_u8()
+            let i = row * out.w + col
+            out.px[i] = if target == 0 { bmin(out.px[i], shade) } else { bmax(out.px[i], shade) }
+        }
+    }
+}
+
+pub fn rasterize(s: Scene, strokes: [Stroke], tip: Tip, masking: bool) -> Gray fails { Bad } {
+    let neutral: u8 = if masking { 128 } else { 0 }
+    let out = Gray.filled(s.width, s.height, neutral)
+    let total: u64 = 0
+    for k in strokes {
+        total += k.points.len()
+        if total > 100_000 { fail Bad { message: "Too many brush points" } }
+        if !unit(k.size) || k.size == 0.0 || (k.pressures.len() != 0 && k.pressures.len() != k.points.len()) {
+            fail Bad { message: "Invalid brush settings" }
+        }
+        let target: u8 = if masking == k.restore { 255 } else { 0 }
+        let last: Option<Dab> = .None
+        for i in 0..k.points.len() {
+            let p = k.points[i]
+            let pressure = if k.pressures.len() == 0 { 1.0 } else { k.pressures[i] }
+            if !unit(p[0]) || !unit(p[1]) || !unit(pressure) { fail Bad { message: "Invalid brush point" } }
+            let to = Dab {
+                x: p[0] * s.width.to_f32(),
+                y: p[1] * s.height.to_f32(),
+                r: fmax(k.size * s.width.to_f32() * 0.5 * pressure, 0.5),
+            }
+            stamp(mut out, last ?? to, to, tip, neutral, target)
+            last = .Some(to)
+        }
+    }
+    out
+}
+
+/// A hard edged selection in canvas pixels.
+pub fn selection(s: Scene, strokes: std.json.Value) -> Vec<u8> fails { Bad } {
+    let alpha = rasterize(s, parse_strokes(strokes)?, .Pen, false)?
+    for v in mut alpha.px { v = if v >= 64 { 255 } else { 0 } }
+    alpha.px
+}
+
+@inline
+pub fn sample_canvas(s: Scene, x: f32, y: f32, brush: Gray, neutral: u8) -> u8 {
+    let yaw = s.angle[0]
+    let pitch = s.angle[1]
+    let u = x * (1.0 - 0.25 * yaw.abs())
+    let v = y * (1.0 - 0.25 * pitch.abs())
+    let depth = 1.0 + 0.52 * (yaw * u + pitch * v)
+    if depth <= 0.0 { return neutral }
+    let w = s.width.to_f32()
+    let h = s.height.to_f32()
+    let cx = (u / depth + 0.5) * w
+    let cy = (v / depth + 0.5) * h
+    if cx < 0.0 || cy < 0.0 || cx >= w || cy >= h { return neutral }
+    bilinear_one(brush.px, brush.w, brush.h, 1, clampf(cx - 0.5, 0.0, w - 1.0), clampf(cy - 0.5, 0.0, h - 1.0))
+}
+
+/// Carries a brush from canvas pixels to the pixels of a layer.
+pub fn to_layer(s: Scene, l: Layer, w: u64, h: u64, move brush: Gray, neutral: u8) -> Gray {
+    let plain = Wrap {}
+    if brush.w == w && brush.h == h && !l.flip && l.x == 0.0 && l.y == 0.0 && l.rotation == 0.0 && l.scale == 1.0
+        && s.angle == [0.0, 0.0] && l.wrap == plain {
+        return brush
+    }
+    let sw = w.to_f32()
+    let sh = h.to_f32()
+    let wf = s.width.to_f32()
+    let hf = s.height.to_f32()
+    let (sn, cs) = radians(l.rotation).sin_cos()
+    let fit = fmax(l.scale, 0.01) * fmin(wf / sw, hf / sh)
+    let wrap = l.wrap.projection(sw, sh)
+    let out = Gray.filled(w, h, neutral)
+    for y in 0..h {
+        for x in 0..w {
+            let at: [f32; 2] = [(x.to_f32() + 0.5 - sw * 0.5) * (if l.flip { -1.0 } else { 1.0 }), y.to_f32() + 0.5 - sh * 0.5]
+            if wrap is .Some(p) {
+                let .Some(q) = p.destination(at[0], at[1]) else { continue }
+                at = q
+            }
+            let cx = l.x + fit * (cs * at[0] - sn * at[1]) / wf
+            let cy = l.y + fit * (sn * at[0] + cs * at[1]) / hf
+            out.px[y * w + x] = sample_canvas(s, cx, cy, brush, neutral)
+        }
+    }
+    out
+}

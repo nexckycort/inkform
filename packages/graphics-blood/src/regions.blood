@@ -1,0 +1,123 @@
+namespace ink
+
+@inline(always)
+priv fn apart(a: u8, b: u8) -> u64 { if a > b { (a - b).to_u64() } else { (b - a).to_u64() } }
+
+@inline(always)
+priv fn distance(a: [u8; 4], b: [u8; 4]) -> u64 { umax(umax(apart(a[0], b[0]), apart(a[1], b[1])), apart(a[2], b[2])) }
+
+/// The most common color along the border.
+priv fn backdrop(image: Pix) -> [u8; 4] fails { Bad } {
+    let w = image.w
+    let h = image.h
+    let bins: Vec<[u64; 4]> = Vec.filled(4096, [0, 0, 0, 0])
+    let edge: Vec<u64> = []
+    for y in 0..h {
+        edge.push(y * w)
+        edge.push(y * w + w - 1)
+    }
+    for x in 0..w {
+        edge.push(x)
+        edge.push((h - 1) * w + x)
+    }
+    for i in edge {
+        let p = rgba(image.px, i)
+        if p[3] < 32 { continue }
+        let k = (p[0] >> 4).to_u64() << 8 | (p[1] >> 4).to_u64() << 4 | (p[2] >> 4).to_u64()
+        for c in 0..3u64 { bins[k][c] += p[c].to_u64() }
+        bins[k][3] += 1
+    }
+    let best: [u64; 4] = [0, 0, 0, 0]
+    for b in bins { if b[3] >= best[3] { best = b } }
+    let n = best[3]
+    if n == 0 { fail Bad { message: "Transparent edges. Mark the object to keep." } }
+    [(best[0] / n).to_u8(), (best[1] / n).to_u8(), (best[2] / n).to_u8(), 255]
+}
+
+@derive(Copy)
+priv struct Seed { i: u64, color: [u8; 4] }
+
+/// Cells next to `i`, with the image size standing for the ones outside.
+@inline(always)
+priv fn beside(i: u64, w: u64, n: u64) -> [u64; 4] {
+    let x = i % w
+    [
+        if x > 0 { i - 1 } else { n },
+        if x + 1 < w { i + 1 } else { n },
+        if i >= w { i - w } else { n },
+        if i + w < n { i + w } else { n },
+    ]
+}
+
+priv fn start_marked(image: Pix, marked: Gray, mut selected: Gray) -> Vec<Seed> fails { Bad } {
+    let n = image.w * image.h
+    for i in 0..n {
+        if marked.px[i] >= 64 && image.px[i * 4 + 3] >= 8 { selected.px[i] = 255 }
+    }
+    let queue: Vec<Seed> = []
+    for i in 0..n {
+        if selected.px[i] == 0 { continue }
+        for j in beside(i, image.w, n) {
+            if j < n && selected.px[j] == 0 {
+                queue.push(Seed { i, color: rgba(image.px, i) })
+                break
+            }
+        }
+    }
+    if queue.len() == 0 { fail Bad { message: "Mark a smaller area on the selected layer." } }
+    queue
+}
+
+priv fn start_border(image: Pix, limit: u64, mut selected: Gray) -> Vec<Seed> fails { Bad } {
+    let color = backdrop(image)?
+    let queue: Vec<Seed> = []
+    let w = image.w
+    let n = w * image.h
+    for k in 0..2 * image.h + 2 * w {
+        let i = if k < 2 * image.h { k / 2 * w + k % 2 * (w - 1) } else {
+            let j = k - 2 * image.h
+            j / 2 + j % 2 * (n - w)
+        }
+        if distance(color, rgba(image.px, i)) <= limit && selected.px[i] == 0 {
+            selected.px[i] = 255
+            queue.push(Seed { i, color })
+        }
+    }
+    queue
+}
+
+/// Grows a region of similar color from the marks, or from the border when there are none.
+pub fn select_region(image: Pix, seeds: Option<Gray>, tolerance: f32) -> Gray fails { Bad } {
+    let n = image.w * image.h
+    let limit = (tolerance * 136.0).to_u64() + 4
+    let gradient = umax(limit / 2, 8)
+    let selected = Gray.filled(image.w, image.h, 0)
+    let queue = match seeds {
+        .Some(marked) => start_marked(image, marked, mut selected)?,
+        .None => start_border(image, limit, mut selected)?,
+    }
+    let at: u64 = 0
+    while at < queue.len() {
+        let seed = queue[at]
+        at += 1
+        let current = rgba(image.px, seed.i)
+        for j in beside(seed.i, image.w, n) {
+            if j == n || selected.px[j] == 255 { continue }
+            let pixel = rgba(image.px, j)
+            if pixel[3] < 8 { continue }
+            let difference = distance(seed.color, pixel)
+            let edge = distance(current, pixel)
+            if difference <= limit && edge <= gradient {
+                selected.px[j] = 255
+                queue.push(Seed { i: j, color: seed.color })
+            } else if difference <= limit + 12 && edge <= gradient + 12 {
+                let fade = 20 * umax(sub0(difference, limit), sub0(edge, gradient))
+                selected.px[j] = bmax(selected.px[j], (255 - fade).to_u8())
+            }
+        }
+    }
+    if seeds.is_none() {
+        for v in mut selected.px { v = 255 - v }
+    }
+    selected
+}

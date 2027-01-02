@@ -117,6 +117,7 @@ Xcode runs `scripts/ios-rust.sh` and links the static library. To install on an 
 | `apps/mobile/src/editor` | Canvas, tools and gesture drafts |
 | `apps/mobile/modules/inkform-engine` | TypeScript contract, Kotlin/JNI and Objective-C/C adapters |
 | `packages/graphics-rs` | Composition, masks, project storage and PNG export |
+| `packages/graphics-blood` | Unused experiment. Ignore it |
 | `packages/core` | Scene model, Effect schemas, history and operations |
 | `packages/theme` and `packages/i18n` | Interface tokens and language resources |
 

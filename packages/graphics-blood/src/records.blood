@@ -1,0 +1,133 @@
+namespace ink
+
+// Validation of the records the library keeps.
+
+const LAST_DAY: u64 = 8_640_000_000_000_000
+
+pub fn valid_id(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 || b.len() > 32 { return false }
+    for c in b { if c < '0' || c > '9' { return false } }
+    true
+}
+
+pub fn identifier(v: std.json.Value, key: str) -> str fails { Bad } {
+    let s = text_opt(v, key) ?? ""
+    if !valid_id(s) { fail Bad { message: "Invalid version ID" } }
+    s
+}
+
+pub fn project_text(v: std.json.Value, key: str) -> str fails { Bad } {
+    let limit: u64 = if key == "notes" { 2000 } else { 120 }
+    let .Some(s) = text_opt(v, key) else { fail Bad { message: "Invalid project details" } }
+    let blank = (key == "name" || key == "signer") && std.text.trim(s).len() == 0
+    if std.text.utf16_count(s) > limit || blank { fail Bad { message: "Invalid project details" } }
+    s
+}
+
+pub fn details(v: std.json.Value) -> std.json.Value fails { Bad } {
+    let out = Obj.new()
+    for key in ["name", "client", "contact", "placement", "notes", "flash", "appointment", "currency", "budget", "quote", "deposit"] {
+        let s = project_text(v, key)?
+        if key == "currency" {
+            let b = std.bytes.of_str(s)
+            let ok = b.len() == 3
+            for c in b { ok = ok && c >= 'A' && c <= 'Z' }
+            if !ok { fail Bad { message: "Invalid currency" } }
+        }
+        out = Obj.text(move out, key, s)
+    }
+    for key in ["category", "tags"] { if has(v, key) { out = Obj.text(move out, key, project_text(v, key)?) } }
+    Obj.done(move out)
+}
+
+priv fn in_range(v: std.json.Value, key: str, low: u64, high: u64) -> bool {
+    let .Some(n) = index_of(v, key) else { return false }
+    n >= low && n <= high
+}
+
+pub fn read_record(dir: str, name: str) -> std.json.Value needs { std.sys.Fs } fails { Bad } {
+    let path = "$dir/$name"
+    let stat = std.sys.Fs.lstat(path) catch { _ => fail Bad { message: "Cannot read $path" } }
+    if !(stat.kind is .Dir) { fail Bad { message: "Invalid version folder" } }
+    let item = parse_json(read_text("$path/record.json")?)?
+    if index_of(item, "format") != .Some(1) || identifier(item, "id")? != name || !in_range(item, "revision", 1, 0xffff_ffff)
+        || !in_range(item, "created", 0, LAST_DAY) {
+        fail Bad { message: "Unsupported library record" }
+    }
+    let _ = identifier(item, "series")?
+    let _ = details(need(item, "details")?)?
+    let approval = need(item, "approval")?
+    if !approval.is_null() {
+        let _ = project_text(approval, "signer")?
+        if !in_range(approval, "at", 0, LAST_DAY) { fail Bad { message: "Invalid approval date" } }
+    }
+    item
+}
+
+pub struct Catalog { items: Vec<std.json.Value>, skipped: u64 }
+
+/// Every readable record, newest first.
+pub fn catalog(dir: str) -> Catalog needs { std.sys.Fs } fails { Bad } {
+    let out = Catalog { items: [], skipped: 0 }
+    let entries = std.sys.Fs.list(dir) catch { _ => fail Bad { message: "Cannot read $dir" } }
+    for entry in entries {
+        if !valid_id(entry.name) { continue }
+        match try read_record(dir, entry.name) {
+            .Ok(item) => out.items.push(item.clone()),
+            .Err(_) => { out.skipped += 1 },
+        }
+    }
+    out.items.sort_by({ a, b =>
+        let (ca, cb) = (index_of(a, "created") ?? 0, index_of(b, "created") ?? 0)
+        if ca == cb { (index_of(b, "revision") ?? 0).cmp(index_of(a, "revision") ?? 0) } else { cb.cmp(ca) }
+    })
+    out
+}
+
+/// Checks a whole project and returns the scene at its current step.
+pub fn current_scene(root: str, data: std.json.Value) -> Scene needs { std.sys.Fs } fails { Bad } {
+    if !in_range(data, "version", 1, 6) { fail Bad { message: "Update Inkform to open this project." } }
+    let entries = items(data, "entries")?
+    if entries.len() == 0 || entries.len() > 60 { fail Bad { message: "Invalid project history" } }
+    let .Some(index) = index_of(data, "index") else { fail Bad { message: "Invalid history index" } }
+    let current: Option<Scene> = .None
+    let seen: Vec<str> = []
+    for i in 0..entries.len() {
+        let .Some(entry) = entries.at_view(i) else { continue }
+        let scene = Scene.parse(need(entry, "scene")?)?
+        let _ = scene.size(4096)?
+        if scene.layers.len() == 0 { fail Bad { message: "Missing project layers" } }
+        for l in scene.layers {
+            for name in l.sources() {
+                if seen.contains(name) { continue }
+                check_source(root, name)?
+                seen.push(name.clone())
+            }
+        }
+        if i == index { current = .Some(move scene) }
+    }
+    current ?? fail Bad { message: "Invalid history index" }
+}
+
+/// Image files a layer refers to.
+pub fn Layer.sources(l: Layer) -> Vec<str> {
+    let out: Vec<str> = [l.file.clone()]
+    if l.mask is .Some(m) { out.push(m.clone()) }
+    if l.skin is .Some(m) { out.push(m.clone()) }
+    out
+}
+
+/// Project images are named with digits only, apart from the bundled sample.
+pub fn stem_of(name: str) -> Option<str> {
+    let b = std.bytes.of_str(name)
+    if b.len() < 4 || !std.bytes.starts_with(b[b.len() - 4..], std.bytes.of_str(".png")) { return .None }
+    let stem = std.text.from_utf8_lossy(b[0..b.len() - 4])
+    if stem == "aurora" || valid_id(stem) { .Some(stem) } else { .None }
+}
+
+priv fn check_source(root: str, name: str) needs { std.sys.Fs } fails { Bad } {
+    let path = file(root, name)?
+    let stat = std.sys.Fs.stat(path) catch { _ => fail Bad { message: "A source image is missing from this project." } }
+    if stem_of(name).is_none() || !(stat.kind is .File) { fail Bad { message: "A source image is missing from this project." } }
+}

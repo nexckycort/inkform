@@ -1,0 +1,168 @@
+namespace ink
+
+/// Rings run from top to bottom as height, half width, half depth and sideways offset.
+pub struct Body {
+    rings: Vec<[f32; 4]>
+    image: str
+    rotation: f32
+    around: f32
+    coverage: f32
+    height: f32
+    vertical: f32
+    opacity: f32
+    skin: [f32; 3]
+    backdrop: [u8; 3]
+}
+
+pub fn Body.parse(v: std.json.Value) -> Body fails { Bad } {
+    let list = items(v, "rings")?
+    let rings: Vec<[f32; 4]> = []
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(r) {
+            let f = floats(r, "rings", 4)?
+            rings.push([f[0], f[1], f[2], f[3]])
+        }
+    }
+    let wall = items(v, "backdrop")?
+    if wall.len() != 3 { fail Bad { message: "Invalid value in `backdrop`" } }
+    let backdrop: [u8; 3] = [0, 0, 0]
+    for i in 0..3u64 {
+        if wall.at_view(i) is .Some(x) {
+            match x.as_u64() {
+                .Some(n) => if n > 255 { fail Bad { message: "Invalid value in `backdrop`" } } else { backdrop[i] = n.to_u8() },
+                .None => fail Bad { message: "Invalid value in `backdrop`" },
+            }
+        }
+    }
+    Body {
+        rings: move rings,
+        image: text(v, "image")?,
+        rotation: num(v, "rotation")?,
+        around: num(v, "around")?,
+        coverage: num(v, "coverage")?,
+        height: num(v, "height")?,
+        vertical: num(v, "vertical")?,
+        opacity: num(v, "opacity")?,
+        skin: triple(v, "skin")?,
+        backdrop,
+    }
+}
+
+pub fn Body.validate(b: Body) fails { Bad } {
+    let n = b.rings.len()
+    let ok = n >= 2 && n <= 64 && unit(b.vertical) && b.rotation.is_finite() && b.around.is_finite()
+    let units: [f32; 3] = [b.coverage, b.height, b.opacity]
+    for v in units { ok = ok && v >= 0.01 && v <= 1.0 }
+    for v in b.skin { ok = ok && v >= 0.0 && v <= 255.0 }
+    for i in 0..n {
+        let r = b.rings[i]
+        for v in r { ok = ok && v.is_finite() }
+        ok = ok && r[1] > 0.0 && r[2] > 0.0 && (i == 0 || r[0] > b.rings[i - 1][0])
+    }
+    if !ok { fail Bad { message: "Invalid body preview" } }
+}
+
+@derive(Copy)
+priv struct Section { value: [f32; 3], change: [f32; 3] }
+
+priv fn slope(rings: [[f32; 4]], i: u64, j: u64) -> f32 {
+    let before = rings[sub0(i, 1)]
+    let after = rings[umin(i + 1, rings.len() - 1)]
+    (after[j] - before[j]) / (after[0] - before[0])
+}
+
+/// Interpolates with a cubic so the silhouette and its shading stay smooth between rings.
+priv fn section_at(rings: [[f32; 4]], v: f32) -> Option<Section> {
+    let i = rings.len()
+    while i > 0 && !(rings[i - 1][0] <= v) { i -= 1 }
+    if i == 0 || i == rings.len() { return .None }
+    let a = rings[i - 1]
+    let b = rings[i]
+    let span = b[0] - a[0]
+    let t = (v - a[0]) / span
+    let s = Section { value: [0.0, 0.0, 0.0], change: [0.0, 0.0, 0.0] }
+    for j in 1..4u64 {
+        let from = slope(rings, i - 1, j) * span
+        let to = slope(rings, i, j) * span
+        let gap = b[j] - a[j]
+        let c = 3.0 * gap - 2.0 * from - to
+        let d = from + to - 2.0 * gap
+        s.value[j - 1] = a[j] + t * (from + t * (c + t * d))
+        s.change[j - 1] = (from + t * (2.0 * c + t * 3.0 * d)) / span
+    }
+    s.value[0] = fmax(s.value[0], 0.001)
+    s.value[1] = fmax(s.value[1], 0.001)
+    .Some(s)
+}
+
+const TEXTURE: str = "turntable-"
+
+/// Keeps one texture at a time. It is derived from the project and never referenced by it.
+pub fn body_texture(root: str, ink: Pix) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let found = std.sys.Fs.list(root) catch { _ => fail Bad { message: "Cannot list $root" } }
+    for f in found {
+        if f.name.starts_with(TEXTURE) { remove_file("$root/${f.name}")? }
+    }
+    let name = "$TEXTURE${new_id()}.png"
+    save_png("$root/$name", ink)?
+    Obj.new().text("file", name).done()
+}
+
+pub fn draw_body(mut e: Engine, root: str, request: std.json.Value, mut out: [u8]) needs { std.sys.Fs } fails { Bad } {
+    let body = Body.parse(need(request, "body")?)?
+    let w = int(request, "w")?
+    let h = int(request, "h")?
+    body.validate()?
+    if w == 0 || h == 0 || umax(w, h) > 2048 || out.len() != w * h * 4 { fail Bad { message: "Invalid preview size" } }
+    e.trim()
+    let id = e.load(file(root, body.image)?)?
+    turn(body, e.pix(id), w, h, mut out)
+}
+
+priv fn turn(body: Body, art: Pix, w: u64, h: u64, mut out: [u8]) {
+    let aw = art.w.to_f32()
+    let ah = art.h.to_f32()
+    let (sin, cos) = radians(body.rotation).sin_cos()
+    let around = radians(body.around)
+    let scale = 0.92 * fmin(h.to_f32(), w.to_f32() / 0.79)
+    for i in 0..w * h {
+        put(mut out, i, [body.backdrop[0], body.backdrop[1], body.backdrop[2], 255])
+        let px = ((i % w).to_f32() + 0.5 - w.to_f32() / 2.0) / scale
+        let v = ((i / w).to_f32() + 0.5 - h.to_f32() / 2.0) / scale + 0.5
+        let .Some(s) = section_at(body.rings, v) else { continue }
+        let rx = s.value[0]
+        let rz = s.value[1]
+        // Solve the rotated ellipse for the front surface at this column.
+        let along = px - s.value[2] * cos
+        let reach = (rx * rx * cos * cos + rz * rz * sin * sin).sqrt()
+        let side = along / reach
+        if side.abs() >= 1.0 { continue }
+        let phase = side.asin() - (rz * sin).atan2(rx * cos)
+        let (ps, pc) = phase.sin_cos()
+        let nx = ps / rx
+        let nz = pc / rz
+        let ny = -(nx * (s.change[0] * ps + s.change[2]) + nz * s.change[1] * pc)
+        let length = (nx * nx + ny * ny + nz * nz).sqrt()
+        let facing = (nz * cos - nx * sin) / length
+        let light = -0.42 * (nx * cos + nz * sin) / length - 0.36 * ny / length + 0.83 * facing
+        let shade = 0.46 + 0.66 * clampf(light, 0.0, 1.0)
+        let color: [f32; 3] = [
+            fmin(body.skin[0] * shade, 255.0),
+            fmin(body.skin[1] * shade, 255.0),
+            fmin(body.skin[2] * shade, 255.0),
+        ]
+        let u = std.f32.rem_euclid((phase - around) / std.f32.TAU + 1.5, 1.0) - 0.5
+        let sx = aw * (0.5 + u / body.coverage) - 0.5
+        let sy = ah * (0.5 + (v - body.vertical) / body.height) - 0.5
+        if sx > -0.5 && sy > -0.5 && sx < aw - 0.5 && sy < ah - 0.5 {
+            let ink = bilinear(art, clampf(sx, 0.0, aw - 1.0), clampf(sy, 0.0, ah - 1.0))
+            let amount = ink[3].to_f32() / 255.0 * body.opacity
+            for c in 0..3u64 { color[c] += (ink[c].to_f32() - color[c]) * amount }
+        }
+        let edge = fmin((1.0 - side.abs()) * reach * scale, 1.0)
+        for c in 0..3u64 {
+            let base = out[i * 4 + c].to_f32()
+            out[i * 4 + c] = (base + (color[c] - base) * edge + 0.5).to_u8()
+        }
+    }
+}

@@ -1,0 +1,148 @@
+namespace ink
+
+/// Values of a layer that stay the same for every pixel.
+priv struct Brushwork {
+    placement: Placement
+    veil: Option<Veil>
+    grade: Option<Transform>
+    shade: Option<Shade>
+    mode: Mode
+    opacity: f32
+    // Uses the pixel as it is, without interpolation.
+    direct: bool
+}
+
+pub fn Scene.paint(s: Scene, mut e: Engine, root: str, mut out: Pix, draft: bool, corrections: bool)
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let flat = s.angle == [0.0, 0.0]
+    let canvas = umax(out.w, out.h)
+    let small = (draft || out.w < s.width || out.h < s.height) && canvas <= 1080
+    let covered = false
+    for l in s.layers {
+        if !l.visible || l.opacity <= 0.0 || (l.correction && s.traced()) != corrections { continue }
+        e.trim()
+        let path = file(root, l.file)?
+        let src = e.load(if small { preview_of(path) } else { path.clone() })?
+        let mask = load_opt(mut e, root, l.mask, small)?
+        // Without a photo underneath, the same layer is a flat design for print or 3D.
+        let bare: Option<u64> = if covered { load_opt(mut e, root, l.skin, false)? } else { .None }
+        covered = true
+        let sw = e.pix(src).w
+        let sh = e.pix(src).h
+        let placement = Placement.new(l, s.angle, [out.w.to_f32(), out.h.to_f32()], [sw.to_f32(), sh.to_f32()])
+        let veil = l.wrap.veil(out, l.x, l.y)
+        let identity = flat && veil.is_none() && bare.is_none() && placement.wrap.is_none() && !l.flip
+            && l.blend == Mode.Normal && !l.ink && l.scale == 1.0 && l.rotation == 0.0 && l.x == 0.0 && l.y == 0.0
+            && sw == out.w && sh == out.h
+        let grade = l.grade.transform()
+        let shade: Option<Shade> = .None
+        let ground: Option<u64> = .None
+        if any_on(l.lights) {
+            let g = e.ground(path)?
+            shade = local_shade(mut e, g, src, canvas, placement.lamps(l.lights),
+                s.wall() && !l.ink && l.blend == Mode.Normal)
+            ground = .Some(g)
+        }
+        if identity && mask.is_none() && l.opacity == 1.0 && grade.is_none() && shade.is_none() {
+            overlay(mut out, e.pix(src))
+            continue
+        }
+        let work = Brushwork {
+            placement: move placement, veil: move veil, grade: move grade, shade: move shade,
+            mode: if l.ink { .Multiply } else { l.blend },
+            opacity: clampf(l.opacity, 0.0, 1.0) / 255.0,
+            direct: draft || identity,
+        }
+        fill_layer(mut out, e, work, Job { src, mask, bare, ground })
+    }
+}
+
+priv fn local_shade(mut e: Engine, g: u64, src: u64, canvas: u64, lamps: Vec<Light>, wall: bool) -> Option<Shade> {
+    let i: u64 = 0
+    while e.shots[i].id != src { i += 1 }
+    e.grounds[g].surface.prepare(e.shots[i].pix, canvas)
+    e.grounds[g].surface.shade(canvas, lamps, wall)
+}
+
+/// Draws an image of the same size over the canvas, with the rounding of the `image` crate.
+pub fn overlay(mut out: Pix, top: Pix) {
+    for y in 0..umin(out.h, top.h) {
+        for x in 0..umin(out.w, top.w) {
+            let f = top.at(x, y)
+            if f[3] == 0 { continue }
+            if f[3] == 255 {
+                out.set(x, y, f)
+                continue
+            }
+            let b = out.at(x, y)
+            let fa = f[3].to_f32() / 255.0
+            let ba = b[3].to_f32() / 255.0
+            let alpha = ba + fa - ba * fa
+            let r = f
+            for c in 0..3u64 {
+                let v = (f[c].to_f32() / 255.0 * fa + b[c].to_f32() / 255.0 * ba * (1.0 - fa)) / alpha
+                r[c] = (255.0 * v).to_u8()
+            }
+            r[3] = (255.0 * alpha).to_u8()
+            out.set(x, y, r)
+        }
+    }
+}
+
+priv fn fill_layer(mut out: Pix, e: Engine, work: Brushwork, job: Job) {
+    let src = e.pix(job.src)
+    let sw = src.w.to_f32()
+    let sh = src.h.to_f32()
+    for y in 0..out.h {
+        for x in 0..out.w {
+            let at = work.placement.spot.point(x, y)
+            let reveal: u8 = 255
+            if job.bare is .Some(m) { reveal = revealed(e.pix(m), at) }
+            if reveal == 0 { continue }
+            let .Some(q) = work.placement.source(at) else { continue }
+            let p = if work.direct {
+                src.at(q[0].to_u64(), q[1].to_u64())
+            } else {
+                bilinear(src, clampf(q[0] - 0.5, 0.0, sw - 1.0), clampf(q[1] - 0.5, 0.0, sh - 1.0))
+            }
+            if job.mask is .Some(m) {
+                let mask = e.pix(m)
+                let mw = mask.w.to_f32()
+                let mh = mask.h.to_f32()
+                let mx = clampf(q[0] * mw / sw - 0.5, 0.0, mw - 1.0)
+                let my = clampf(q[1] * mh / sh - 0.5, 0.0, mh - 1.0)
+                let alpha = bilinear_one(mask.px, mask.w, mask.h, 4, mx, my)
+                p[3] = ((p[3].to_u32() * alpha.to_u32() + 127) / 255).to_u8()
+            }
+            if p[3] == 0 { continue }
+            if work.grade is .Some(t) { p = t.apply(p) }
+            if work.shade is .Some(light) {
+                if job.ground is .Some(g) {
+                    light.apply(e.grounds[g].surface.paper, e.tones, q[0] / sw, q[1] / sh, mut p)
+                }
+            }
+            let i = y * out.w + x
+            let dst = rgba(out.px, i)
+            let substrate = dst
+            if work.veil is .Some(v) { substrate = v.apply(mut p, dst, x, y) }
+            let a = p[3].to_f32() * work.opacity * reveal.to_f32() / 255.0
+            if a == 0.0 { continue }
+            put(mut out.px, i, merge(dst, p, substrate, a, work.mode))
+        }
+    }
+}
+
+@inline(always)
+priv fn merge(dst: [u8; 4], p: [u8; 4], substrate: [u8; 4], a: f32, mode: Mode) -> [u8; 4] {
+    let below = dst[3].to_f32() / 255.0
+    let coverage = a + (1.0 - a) * below
+    let mix = if dst[3] == 255 { a } else { a / coverage }
+    let r = dst
+    for c in 0..3u64 {
+        let ink = p[c].to_f32()
+        let blended = mode.apply(substrate[c].to_f32(), ink)
+        r[c] = (dst[c].to_f32() * (1.0 - mix) + (ink + below * (blended - ink)) * mix + 0.5).to_u8()
+    }
+    r[3] = (coverage * 255.0 + 0.5).to_u8()
+    r
+}

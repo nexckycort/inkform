@@ -1,0 +1,97 @@
+namespace ink.nn
+
+// Eight values at a time. The softmax and the activations of the depth model need about thirty
+// million exponentials per photo.
+
+@inline(always)
+priv fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+
+@inline(always)
+priv fn exp8(v: simd<f32, 8>) -> simd<f32, 8> {
+    let x = std.simd.f32x8.clamp(v, -87.0, 88.0)
+    let shifter = all(12_582_912.0)
+    let t = std.simd.f32x8.fma(x, all(1.442_695_0), shifter)
+    let n = t - shifter
+    let r = std.simd.f32x8.fma(n, all(0.000_212_194_44), std.simd.f32x8.fma(n, all(-0.693_359_375), x))
+    let p = all(0.000_198_756_92)
+    p = std.simd.f32x8.fma(p, r, all(0.001_398_199_9))
+    p = std.simd.f32x8.fma(p, r, all(0.008_333_452))
+    p = std.simd.f32x8.fma(p, r, all(0.041_665_796))
+    p = std.simd.f32x8.fma(p, r, all(0.166_666_66))
+    p = std.simd.f32x8.fma(p, r, all(0.5))
+    p = std.simd.f32x8.fma(p * r, r, r + all(1.0))
+    let power = std.simd.u32x8.wrapping_add(std.simd.f32x8.to_bits(t), std.simd.u32x8.splat(127))
+    p * std.simd.f32x8.from_bits(power << std.simd.u32x8.splat(23))
+}
+
+@inline(always)
+priv fn erf8(v: simd<f32, 8>) -> simd<f32, 8> {
+    let bits = std.simd.f32x8.to_bits(v)
+    let sign = bits & std.simd.u32x8.splat(0x8000_0000)
+    let x = std.simd.f32x8.from_bits(bits & std.simd.u32x8.splat(0x7fff_ffff))
+    let t = all(1.0) / std.simd.f32x8.fma(x, all(0.327_591_1), all(1.0))
+    let p = all(1.061_405_4)
+    p = std.simd.f32x8.fma(p, t, all(-1.453_152))
+    p = std.simd.f32x8.fma(p, t, all(1.421_413_7))
+    p = std.simd.f32x8.fma(p, t, all(-0.284_496_74))
+    p = std.simd.f32x8.fma(p, t, all(0.254_829_6))
+    let y = all(1.0) - p * t * exp8(all(0.0) - x * x)
+    std.simd.f32x8.from_bits(std.simd.f32x8.to_bits(y) | sign)
+}
+
+@derive(Copy, Eq)
+pub enum Curve { Exp, Erf, Sigmoid, Relu, Sqrt }
+
+@inline(always)
+priv fn bend(c: Curve, v: simd<f32, 8>) -> simd<f32, 8> {
+    match c {
+        .Exp => exp8(v),
+        .Erf => erf8(v),
+        .Sigmoid => all(1.0) / (all(1.0) + exp8(all(0.0) - v)),
+        .Relu => std.simd.f32x8.max(v, all(0.0)),
+        .Sqrt => std.simd.f32x8.sqrt(v),
+    }
+}
+
+@overflow(wrap)
+pub fn bend_all(c: Curve, mut v: [f32]) {
+    let n = v.len()
+    let i: u64 = 0
+    while i + 8 <= n {
+        std.simd.f32x8.store_slice(bend(c, std.simd.f32x8.load_slice(v, i)), mut v, i)
+        i += 8
+    }
+    if i < n {
+        let rest: [f32; 8] = [0.0; 8]
+        for k in 0..n - i { rest[k] = v[i + k] }
+        let out = std.simd.f32x8.to_array(bend(c, std.simd.f32x8.from_array(rest)))
+        for k in 0..n - i { v[i + k] = out[k] }
+    }
+}
+
+pub fn softmax_row(mut v: [f32]) {
+    let peak = std.f32.MIN
+    for x in v { peak = ink.fmax(peak, x) }
+    for i in 0..v.len() { v[i] -= peak }
+    bend_all(.Exp, mut v)
+    let sum: f32 = 0.0
+    for x in v { sum += x }
+    let scale = 1.0 / sum
+    for i in 0..v.len() { v[i] *= scale }
+}
+
+test "curves stay close to the library functions" {
+    let v: Vec<f32> = Vec.from_fn(401, { i => (i.to_f32() - 200.0) / 40.0 })
+    let e = v.clone()
+    let g = v.clone()
+    bend_all(.Erf, mut e)
+    bend_all(.Exp, mut g)
+    let worst_erf: f32 = 0.0
+    let worst_exp: f32 = 0.0
+    for i in 0..v.len() {
+        worst_erf = ink.fmax(worst_erf, (e[i] - v[i].erf()).abs())
+        worst_exp = ink.fmax(worst_exp, (g[i] / v[i].exp() - 1.0).abs())
+    }
+    assert worst_erf < 0.000_001
+    assert worst_exp < 0.000_001
+}

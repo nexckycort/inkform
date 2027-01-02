@@ -1,0 +1,163 @@
+namespace ink
+
+// How a design spreads over sheets of paper. Lengths are in millimeters.
+
+pub const MARGIN: f32 = 12.0
+pub const OVERLAP: f32 = 8.0
+
+@derive(Copy)
+pub struct Crop { x: u64, y: u64, w: u64, h: u64 }
+
+pub struct Plan {
+    svg: bool
+    thermal: Option<u64>
+    stroke: Option<f32>
+    separate: bool
+    /// True when the size proofs sit side by side.
+    proofs: Option<bool>
+    crop: Crop
+    width: f32
+    height: f32
+    paper_w: f32
+    paper_h: f32
+    cols: u64
+    rows: u64
+    ppi: u64
+    mirror: bool
+    step_x: f32
+    step_y: f32
+}
+
+pub fn Plan.to_json(p: Plan) -> std.json.Value {
+    Obj.new().put("crop", p.crop.to_json()).num("width", p.width).num("height", p.height).num("paperWidth", p.paper_w)
+        .num("paperHeight", p.paper_h).int("cols", p.cols).int("rows", p.rows).int("ppi", p.ppi).flag("mirror", p.mirror)
+        .num("stepX", p.step_x).num("stepY", p.step_y).done()
+}
+
+priv fn Crop.to_json(c: Crop) -> std.json.Value { Obj.new().int("x", c.x).int("y", c.y).int("width", c.w).int("height", c.h).done() }
+
+/// The smallest rectangle that holds all the ink.
+pub fn ink_bounds(p: Pix) -> std.json.Value fails { Bad } {
+    let (x, y, right, bottom) = (p.w, p.h, 0u64, 0u64)
+    for v in 0..p.h {
+        for u in 0..p.w {
+            let c = p.at(u, v)
+            if bmin(bmin(c[0], c[1]), c[2]) >= 248 { continue }
+            x = umin(x, u)
+            y = umin(y, v)
+            right = umax(right, u + 1)
+            bottom = umax(bottom, v + 1)
+        }
+    }
+    if right <= x || bottom <= y { fail Bad { message: "No ink detected. Use the full canvas." } }
+    Crop { x, y, w: right - x, h: bottom - y }.to_json()
+}
+
+@inline
+pub fn is_ink(p: Pix, x: u64, y: u64) -> bool {
+    let c = p.at(x, y)
+    77 * c[0].to_u32() + 150 * c[1].to_u32() + 29 * c[2].to_u32() < 128 * 256
+}
+
+priv fn sheets(size: f64, length: f64) -> u64 { umax(((size - 8.0) / (length - 32.0) - 0.000_000_001).ceil().to_u64(), 1) }
+
+priv fn read_crop(v: std.json.Value, w: u64, h: u64) -> Crop fails { Bad } {
+    let c = Crop { x: 0, y: 0, w, h }
+    if field(v, "crop") is .Some(k) { c = Crop { x: int(k, "x")?, y: int(k, "y")?, w: int(k, "width")?, h: int(k, "height")? } }
+    if c.w == 0 || c.h == 0 || c.x >= w || c.y >= h || c.w > w - c.x || c.h > h - c.y { fail Bad { message: "Invalid print area" } }
+    c
+}
+
+priv fn paper(name: str) -> [f64; 2] fails { Bad } {
+    match name {
+        "A4" => [210.0, 297.0],
+        "Letter" => [215.9, 279.4],
+        "Legal" => [215.9, 355.6],
+        "A3" => [297.0, 420.0],
+        "Tabloid" => [279.4, 431.8],
+        _ => fail Bad { message: "Unknown paper" },
+    }
+}
+
+/// Three sizes on one sheet, across or down.
+priv fn proof_sheet(p: Plan) -> Option<bool> {
+    let a = p.paper_w - 2.0 * MARGIN
+    let b = p.paper_h - 2.0 * MARGIN
+    if p.width * 2.55 + 12.0 <= a && p.height <= b { return .Some(true) }
+    if p.height * 2.55 + 12.0 <= b && p.width <= a { return .Some(false) }
+    .None
+}
+
+pub fn Plan.read(v: std.json.Value, w: u64, h: u64) -> Plan fails { Bad } {
+    let svg = false
+    if has(v, "format") {
+        svg = match text(v, "format")? {
+            "pdf" => false,
+            "svg" => true,
+            _ => fail Bad { message: "Unknown print format" },
+        }
+    }
+    let separate = flag_or(v, "separate", false)?
+    let proofs = flag_or(v, "proofs", false)?
+    let thermal: Option<u64> = if field(v, "thermal").is_some() { .Some(int(v, "thermal")?) } else { .None }
+    let stroke = num_opt(v, "strokeMm")?
+    let size = paper(text(v, "paper")?)?
+    let mirror = flag(v, "mirror")?
+    let millimeters = need(v, "millimeters")?.as_f64() ?? 0.0
+    if !(millimeters >= 10.0 && millimeters <= 1500.0) { fail Bad { message: "Choose a size between 1 and 150 cm." } }
+    let crop = read_crop(v, w, h)?
+    let side = match text(v, "axis")? {
+        "width" => crop.w,
+        "height" => crop.h,
+        _ => fail Bad { message: "Unknown print axis" },
+    }
+    let scale = millimeters / side.to_f64()
+    let width = crop.w.to_f64() * scale
+    let height = crop.h.to_f64() * scale
+    let grids: Vec<Plan> = []
+    for k in 0..2u64 {
+        let (a, b) = (size[k], size[1 - k])
+        grids.push(Plan {
+            svg, thermal, stroke, separate, proofs: .None, crop, mirror,
+            width: width.to_f32(), height: height.to_f32(), paper_w: a.to_f32(), paper_h: b.to_f32(),
+            cols: sheets(width, a), rows: sheets(height, b), ppi: (25.4 / scale).round().to_u64(),
+            step_x: (a - 32.0).to_f32(), step_y: (b - 32.0).to_f32(),
+        })
+    }
+    if thermal is .Some(dpi) { if dpi != 203 && dpi != 300 { fail Bad { message: "Choose a 203 or 300 dpi printer." } } }
+    if stroke is .Some(mm) {
+        let diameter = mm.to_f64() / scale
+        if mm < 0.1 || mm > 1.0 || diameter < 0.99 || diameter > 32.0 {
+            fail Bad { message: "Line width outside the 1 to 32 pixel range at this size." }
+        }
+    }
+    if svg && (separate || thermal.is_some() || proofs) { fail Bad { message: "Choose PDF for thermal, proof or separated pages." } }
+    if svg {
+        if width > 1500.0 || height > 1500.0 { fail Bad { message: "Keep both SVG dimensions within 150 cm." } }
+        grids[0].cols = 1
+        grids[0].rows = 1
+        return grids[0].clone()
+    }
+    if proofs {
+        if thermal.is_some() || stroke.is_some() || separate {
+            fail Bad { message: "Size proofs require the original line weight and combined artwork." }
+        }
+        for g in mut grids {
+            g.proofs = proof_sheet(g)
+            if g.proofs.is_some() { return g.clone() }
+        }
+        fail Bad { message: "Reduce the size or choose larger paper for all three proofs." }
+    }
+    let best = if grids[0].cols * grids[0].rows <= grids[1].cols * grids[1].rows { grids[0].clone() } else { grids[1].clone() }
+    if best.cols * best.rows > (if separate { 12 } else { 36 }) { fail Bad { message: "Reduce the size to use at most 36 sheets." } }
+    if thermal is .Some(dpi) {
+        let r = best.raster(dpi)
+        if r[0] * r[1] > 60_000_000 { fail Bad { message: "Reduce thermal print size or switch to standard PDF." } }
+    }
+    best
+}
+
+/// Size in printer dots.
+pub fn Plan.raster(p: Plan, dpi: u64) -> [u64; 2] {
+    [umax((p.width * dpi.to_f32() / 25.4).round().to_u64(), 1), umax((p.height * dpi.to_f32() / 25.4).round().to_u64(), 1)]
+}

@@ -1,0 +1,125 @@
+namespace ink.nn
+
+// Operators that move values without changing them.
+
+priv fn gather_values<T: std.Copy>(v: [T], outer: u64, size: u64, inner: u64, at: [i64]) -> Vec<T> {
+    let out = Vec.with_capacity<T>(outer * at.len() * inner)
+    for o in 0..outer {
+        for a in at {
+            let from = (o * size + axis_of(a, size)) * inner
+            for x in v[from..from + inner] { out.push(x) }
+        }
+    }
+    out
+}
+
+pub fn gather(t: Tensor, at: Tensor, axis: i64) -> Tensor fails { ink.Bad } {
+    let x = axis_of(axis, t.shape.len())
+    let (outer, inner) = around(t.shape, x)
+    let shape = t.shape.view_of()[0..x].to_vec()
+    shape.append_copy(at.shape)
+    for d in t.shape.view_of()[x + 1..] { shape.push(d) }
+    let size = t.shape[x]
+    let index = at.i()?
+    for a in index {
+        if axis_of(a, size) >= size { fail bad("gather index") }
+    }
+    let data: Data = match t.data {
+        .Real(v) => .Real(gather_values(v, outer, size, inner, index.view_of())),
+        .Whole(v) => .Whole(gather_values(v, outer, size, inner, index.view_of())),
+        .Byte(_) => fail bad("gather of raw weights"),
+    }
+    Tensor { shape: move shape, data: move data }
+}
+
+priv fn cut_values<T: std.Copy>(v: [T], outer: u64, size: u64, inner: u64, from: u64, to: u64) -> Vec<T> {
+    let out = Vec.with_capacity<T>(outer * (to - from) * inner)
+    for o in 0..outer {
+        for x in v[(o * size + from) * inner..(o * size + to) * inner] { out.push(x) }
+    }
+    out
+}
+
+/// Counts from the end when negative and stays inside the axis.
+priv fn edge(v: i64, size: u64) -> u64 {
+    if v < 0 { ink.sub0(size, (-(v + 1)).to_u64() + 1) } else { ink.umin(v.to_u64(), size) }
+}
+
+pub fn slice(t: Tensor, starts: [i64], ends: [i64], axes: [i64]) -> Tensor fails { ink.Bad } {
+    let r = t.clone()
+    for k in 0..axes.len() {
+        let x = axis_of(axes[k], r.shape.len())
+        let size = r.shape[x]
+        let from = edge(starts[k], size)
+        let to = ink.umax(edge(ends[k], size), from)
+        if from == 0 && to == size { continue }
+        let (outer, inner) = around(r.shape, x)
+        let data: Data = match r.data {
+            .Real(v) => .Real(cut_values(v, outer, size, inner, from, to)),
+            .Whole(v) => .Whole(cut_values(v, outer, size, inner, from, to)),
+            .Byte(_) => fail bad("slice of raw weights"),
+        }
+        r.data = move data
+        r.shape[x] = to - from
+    }
+    r
+}
+
+/// Moves axes around. The last output axis is copied with its own stride.
+pub fn transpose(t: Tensor, perm: [i64]) -> Tensor fails { ink.Bad } {
+    let rank = t.shape.len()
+    let own = strides(t.shape)
+    let shape: Vec<u64> = []
+    let steps: Vec<u64> = []
+    for p in perm {
+        shape.push(t.shape[axis_of(p, rank)])
+        steps.push(own[axis_of(p, rank)])
+    }
+    let v = t.f()?
+    let n = v.len()
+    let out: Vec<f32> = Vec.filled(n, 0.0)
+    let run = shape[rank - 1]
+    let step = steps[rank - 1]
+    each_run(shape, steps, steps) { o, from, _ =>
+        copy_steps(v.view_of(), from, step, mut out[o..o + run])
+    }
+    Tensor.real(move shape, move out)
+}
+
+@overflow(wrap)
+priv fn copy_steps(v: [f32], from: u64, step: u64, mut out: [f32]) {
+    for i in 0..out.len() { out[i] = v[from + i * step] }
+}
+
+pub fn expand(t: Tensor, to: [i64]) -> Tensor fails { ink.Bad } {
+    let want: Vec<u64> = []
+    for d in to { want.push(d.to_u64()) }
+    let shape = broadcast(t.shape, want)?
+    let s = repeat_strides(t.shape, shape)
+    let v = t.f()?
+    let out: Vec<f32> = []
+    let rank = shape.len()
+    let run: u64 = if rank == 0 { 1 } else { shape[rank - 1] }
+    let step: u64 = if rank == 0 { 0 } else { s[rank - 1] }
+    each_run(shape, s, s) { _, a, _ =>
+        for i in 0..run { out.push(v[a + i * step]) }
+    }
+    Tensor.real(move shape, move out)
+}
+
+/// Resolves the zero and minus one placeholders of a reshape.
+pub fn target_shape(from: [u64], to: [i64]) -> Vec<u64> fails { ink.Bad } {
+    let out: Vec<u64> = []
+    let known: u64 = 1
+    let hole: Option<u64> = .None
+    for i in 0..to.len() {
+        let d: u64 = if to[i] == 0 { from[i] } else if to[i] < 0 { 1 } else { to[i].to_u64() }
+        if to[i] < 0 { hole = .Some(i) }
+        out.push(d)
+        known *= d
+    }
+    let n = count(from)
+    if hole is .Some(i) { out[i] = n / known }
+    if count(out) != n { fail bad("reshape") }
+    out
+}

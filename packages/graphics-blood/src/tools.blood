@@ -1,0 +1,172 @@
+namespace ink
+
+// The brush command: painting, masks, cutouts and repairs.
+
+pub fn jname(name: str) -> std.json.Value { Obj.new().text("file", name).done() }
+
+priv fn hex_color(text: Option<str>) -> [u8; 3] fails { Bad } {
+    let .Some(c) = text else { fail Bad { message: "Invalid brush color" } }
+    let b = std.bytes.of_str(c)
+    if b.len() != 7 || b[0] != '#' { fail Bad { message: "Invalid brush color" } }
+    let n: u64 = 0
+    for d in b[1..] {
+        let v: u8 = if d >= '0' && d <= '9' { d - '0' } else if d >= 'a' && d <= 'f' { d - 'a' + 10 }
+            else if d >= 'A' && d <= 'F' { d - 'A' + 10 } else { fail Bad { message: "Invalid brush color" } }
+        n = n * 16 + v.to_u64()
+    }
+    [(n >> 16).to_u8(), (n >> 8 & 255).to_u8(), (n & 255).to_u8()]
+}
+
+priv fn paint_layer(root: str, s: Scene, strokes: [Stroke], req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    if s.layers.len() >= 12 { fail Bad { message: "Remove a layer to add a drawing." } }
+    let c = hex_color(text_opt(req, "color"))?
+    let tip: Tip = match text(req, "tip")? {
+        "Pen" => .Pen,
+        "Pencil" => .Pencil,
+        "Shade" => .Shade,
+        _ => fail Bad { message: "Unknown brush tip" },
+    }
+    let opacity: f32 = 1.0
+    if req.get_view("opacity") is .Some(v) {
+        let n = v.as_f64() ?? 0.0
+        if !(n >= 0.01 && n <= 1.0) { fail Bad { message: "Invalid brush settings" } }
+        opacity = n.to_f32()
+    }
+    let alpha = rasterize(s, strokes, tip, false)?
+    if !alpha.px.any({ v => v > 0 }) { fail Bad { message: "Draw a line first." } }
+    let out = Pix.new(s.width, s.height)
+    let flat = s.angle == [0.0, 0.0]
+    for y in 0..s.height {
+        for x in 0..s.width {
+            let a = if flat { alpha.at(x, y) } else {
+                sample_canvas(s, (x.to_f32() + 0.5) / s.width.to_f32() - 0.5, (y.to_f32() + 0.5) / s.height.to_f32() - 0.5, alpha, 0)
+            }
+            out.set(x, y, [c[0], c[1], c[2], (a.to_f32() * opacity).round().to_u8()])
+        }
+    }
+    jname(store(root, out)?)
+}
+
+/// Erases or restores a mask where the brush passed.
+priv fn blend_mask(mut mask: Gray, samples: Gray) -> bool {
+    let changed = false
+    for i in 0..mask.px.len() {
+        let v = samples.px[i].to_u32()
+        if v == 128 { continue }
+        let old = mask.px[i]
+        let next = if v > 128 { bmax(old, ((v - 128) * 255 / 127).to_u8()) } else { bmin(old, (v * 255 / 128).to_u8()) }
+        changed = changed || next != old
+        mask.px[i] = next
+    }
+    changed
+}
+
+priv fn split_subject(mut e: Engine, root: str, source: Pix, mut mask: Gray, rebuild: bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let subject = Gray.filled(source.w, source.h, 255)
+    let _ = isolate(mut e, source, mut subject)?
+    let found = false
+    let retained = false
+    for i in 0..mask.px.len() {
+        if subject.px[i] >= 128 {
+            subject.px[i] = mask.px[i]
+            mask.px[i] = 0
+            found = found || subject.px[i] != 0
+        } else {
+            subject.px[i] = 0
+            retained = retained || mask.px[i] != 0
+        }
+    }
+    if !found || !retained { fail Bad { message: "No distinct foreground and background." } }
+    let out = Obj.new().text("foreground", save_mask(root, subject)?)
+    if !rebuild { return Obj.done(Obj.text(move out, "background", save_mask(root, mask)?)) }
+    let image = Pix { w: source.w, h: source.h, px: source.px.clone() }
+    fill_hole(mut image, around_subject(subject, umax(source.w, source.h) / 200 + 2))?
+    Obj.done(Obj.text(move out, "filled", store(root, image)?))
+}
+
+/// Lowers a mask to the region of similar color around the marks, or away from the border.
+priv fn keep_region(source: Pix, mut mask: Gray, cut: Gray) -> bool fails { Bad } {
+    let changed = false
+    let visible = false
+    for i in 0..mask.px.len() {
+        if source.px[i * 4 + 3] == 0 { continue }
+        changed = changed || cut.px[i] < mask.px[i]
+        mask.px[i] = bmin(mask.px[i], cut.px[i])
+        visible = visible || mask.px[i] > 0
+    }
+    if !visible { fail Bad { message: "No subject found. Lower tolerance or mark the object." } }
+    changed
+}
+
+priv fn marked_area(s: Scene, l: Layer, w: u64, h: u64, strokes: [Stroke]) -> Gray fails { Bad } {
+    to_layer(s, l, w, h, rasterize(s, strokes, .Pen, false)?, 0)
+}
+
+pub fn Engine.brush(mut e: Engine, root: str, s: Scene, req: std.json.Value, action: str, strokes: [Stroke]) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    if action == "paint" { return paint_layer(root, s, strokes, req)? }
+    let .Some(index) = index_of(req, "index") else { fail Bad { message: "Choose a layer" } }
+    if index >= s.layers.len() || !s.layers[index].visible { fail Bad { message: "Choose a visible layer" } }
+    let l: view Layer = s.layers[index]
+    let path = file(root, l.file)?
+    let source = open_pix(path)?
+    let w = source.w
+    let h = source.h
+    if umin(w, h) == 0 || umax(w, h) > 4096 { fail Bad { message: "Project exceeds supported limits" } }
+    let mask = Gray.filled(w, h, 255)
+    if l.mask is .Some(name) {
+        mask = to_gray(open_pix(file(root, name)?)?)
+        if mask.w != w || mask.h != h { fail Bad { message: "Layer mask size mismatch." } }
+    }
+    let changed = match action {
+        "fill" => {
+            let hole = marked_area(s, l, w, h, strokes)?
+            for v in mut hole.px { v = if v >= 64 { 255 } else { 0 } }
+            fill_hole(mut source, hole)?
+            return jname(store(root, source)?)
+        },
+        "elements" => {
+            let names: Vec<std.json.Value> = []
+            for part in separate(source, mask, umin(13 - umin(s.layers.len(), 12), 8))? { names.push(jstr(save_mask(root, part)?)) }
+            return jlist(move names)
+        },
+        "mask" => blend_mask(mut mask, to_layer(s, l, w, h, rasterize(s, strokes, .Pen, true)?, 128)),
+        "isolate" => return split_subject(mut e, root, source, mut mask, is_true(req, "fill"))?,
+        "subject" => isolate(mut e, source, mut mask)?,
+        "keep" | "background" => {
+            let tolerance = match req.get_view("tolerance") {
+                .Some(v) => v.as_f64() ?? -1.0,
+                .None => -1.0,
+            }
+            if !(tolerance >= 0.0 && tolerance <= 1.0) { fail Bad { message: "Invalid tolerance" } }
+            let seeds: Option<Gray> = if action == "keep" { .Some(marked_area(s, l, w, h, strokes)?) } else { .None }
+            keep_region(source, mut mask, select_region(source, seeds, tolerance.to_f32())?)?
+        },
+        _ => fail Bad { message: "Invalid brush action" },
+    }
+    if !changed { fail Bad { message: "The mask is unchanged. Paint over the selected layer." } }
+    jname(save_mask(root, mask)?)
+}
+
+pub fn brush_presets(root: str, req: std.json.Value) -> std.json.Value needs { std.sys.Fs } fails { Bad } {
+    let path = "$root/brushes.json"
+    let codes: std.json.Value = .Null
+    if req.get_view("codes") is .Some(v) { codes = v.to_owned() } else {
+        if !exists(path) { return jlist([]) }
+        codes = parse_json(read_text(path)?)?
+    }
+    let valid = codes.is_array() && codes.len() <= 24
+    for i in 0..codes.len() {
+        let .Some(code) = codes.at_view(i) else { continue }
+        let s = code.as_str() ?? ""
+        valid = valid && s.len() <= 512 && std.bytes.starts_with(std.bytes.of_str(s), std.bytes.of_str("Inkform/brush/1/"))
+    }
+    if !valid { fail Bad { message: "Invalid brush settings" } }
+    if has(req, "codes") {
+        write_bytes("$root/brushes.tmp", std.slice.to_vec(std.bytes.of_str(codes.encode())))?
+        rename_file("$root/brushes.tmp", path)?
+    }
+    codes
+}

@@ -1,0 +1,97 @@
+namespace ink
+
+/// A hole pixel, its color correction and the neighbors that feed it.
+priv struct Open { i: u64, blend: [f32; 4], near: [u64; 4], n: u64 }
+
+@inline
+priv fn tone4(p: Pix, i: u64) -> [f32; 4] {
+    let c = rgba(p.px, i)
+    [c[0].to_f32(), c[1].to_f32(), c[2].to_f32(), c[3].to_f32()]
+}
+
+const AROUND: [[i32; 2]; 4] = [[-1, 0], [1, 0], [0, -1], [0, 1]]
+
+/// Collects the color steps between the fill and the known pixels around it.
+priv fn measure_rim(l: Level, field: [Patch], mut rim: [[f32; 5]]) -> Vec<Open> {
+    let out: Vec<Open> = []
+    for i in 0..field.len() {
+        let from = field[i]
+        if l.hole.px[i] == 0 || !l.usable(from) { continue }
+        let x = i.to_i32() % l.w
+        let y = i.to_i32() / l.w
+        let own = tone4(l.image, (from.y * l.w + from.x).to_u64())
+        let blended = tone4(l.image, i)
+        let o = Open { i, blend: [0.0; 4], near: [0; 4], n: 0 }
+        for c in 0..4u64 { o.blend[c] = blended[c] - own[c] }
+        for k in 0..4u64 {
+            let d = AROUND[k]
+            let (u, v) = (x + d[0], y + d[1])
+            if u < 0 || v < 0 || u >= l.w || v >= l.h { continue }
+            let j = (v * l.w + u).to_u64()
+            o.near[o.n] = j
+            o.n += 1
+            if l.hole.px[j] != 0 { continue }
+            let next = tone4(l.image, ((from.y + d[1]) * l.w + from.x + d[0]).to_u64())
+            let known = tone4(l.image, j)
+            for c in 0..4u64 { rim[j][c] += known[c] - (blended[c] + next[c] - own[c]) }
+            rim[j][4] += 1.0
+        }
+        out.push(o)
+    }
+    out
+}
+
+/// Measures the color step at the rim and eases it across the hole. The correction is harmonic, so
+/// it never exceeds the steps it was measured from.
+pub fn Level.membrane(l: Level, field: [Patch]) -> Vec<[f32; 4]> {
+    let rim: Vec<[f32; 5]> = Vec.filled(field.len(), [0.0, 0.0, 0.0, 0.0, 0.0])
+    let open = measure_rim(l, field, mut rim)
+    let lines = cut_lines(rim, l.w.to_i64())
+    for o in mut open {
+        let kept: u64 = 0
+        for k in 0..o.n {
+            if lines[o.near[k]] { continue }
+            o.near[kept] = o.near[k]
+            kept += 1
+        }
+        o.n = kept
+    }
+    let shift: Vec<[f32; 4]> = Vec.filled(field.len(), [0.0, 0.0, 0.0, 0.0])
+    for i in 0..rim.len() {
+        if rim[i][4] > 0.0 { for c in 0..4u64 { shift[i][c] = rim[i][c] / rim[i][4] } }
+    }
+    for _ in 0..if l.w > l.h { l.w } else { l.h } {
+        for o in open {
+            if o.n == 0 { continue }
+            for c in 0..4u64 {
+                let sum: f32 = 0.0
+                for k in 0..o.n { sum += shift[o.near[k]][c] }
+                shift[o.i][c] += 1.85 * (sum / o.n.to_f32() - shift[o.i][c])
+            }
+        }
+    }
+    for o in open { for c in 0..4u64 { shift[o.i][c] += o.blend[c] } }
+    shift
+}
+
+priv fn step_size(r: [f32; 5]) -> f32 { fmax(fmax(r[0].abs(), r[1].abs()), r[2].abs()) / r[4] }
+
+/// Marks rim pixels whose step is a line cut by the hole. Their color is ink, and spreading it
+/// would smudge the fill.
+priv fn cut_lines(rim: [[f32; 5]], width: i64) -> Vec<bool> {
+    let steps: Vec<f32> = []
+    for r in rim { if r[4] > 0.0 { steps.push(step_size(r)) } }
+    std.slice.sort_f32(mut steps)
+    let limit = fmax(if steps.len() > 0 { steps[steps.len() / 2] * 4.0 } else { 0.0 }, 40.0)
+    let marks: Vec<bool> = Vec.filled(rim.len(), false)
+    for i in 0..rim.len() {
+        if !(rim[i][4] > 0.0 && step_size(rim[i]) > limit) { continue }
+        for y in -2..3i64 {
+            for x in -2..3i64 {
+                let j = i.to_i64() + y * width + x
+                if j >= 0 && j < rim.len().to_i64() { marks[j.to_u64()] = rim[j.to_u64()][4] > 0.0 }
+            }
+        }
+    }
+    marks
+}

@@ -1,0 +1,237 @@
+namespace ink
+
+@inline
+pub fn is_skin(p: [u8; 4]) -> bool {
+    let r = p[0].to_f32()
+    let g = p[1].to_f32()
+    let b = p[2].to_f32()
+    let warmth = (r - b) / (r + g + b + 32.0)
+    p[3] >= 128 && warmth >= 0.012 && warmth < 0.52 && r + 2.0 >= g && g + 14.0 >= b && r < g * 2.2 + 16.0
+}
+
+pub struct SkinMap {
+    width: u64
+    step: u64
+    mask: Vec<u8>
+    seed: [f32; 2]
+    color: [u8; 4]
+}
+
+priv fn cell(i: u64, width: u64, step: u64, w: u64, h: u64) -> [u64; 2] {
+    [umin(i % width * step + step / 2, w - 1), umin(i / width * step + step / 2, h - 1)]
+}
+
+priv fn claim(mut mask: Vec<u8>, mut queue: Vec<u64>, j: u64) {
+    if mask[j] == 1 {
+        mask[j] = 0
+        queue.push(j)
+    }
+}
+
+/// Keeps the connected skin region that is large and close to the design.
+priv fn nearest_region(mut mask: Vec<u8>, width: u64, step: u64, photo: Pix, origin: [f32; 2]) -> Vec<u64> {
+    let n = mask.len()
+    let queue: Vec<u64> = []
+    let selected: Vec<u64> = []
+    let best: f32 = 0.0
+    for start in 0..n {
+        if mask[start] != 1 { continue }
+        queue.clear()
+        queue.push(start)
+        mask[start] = 0
+        let nearest = std.f32.MAX
+        let cursor: u64 = 0
+        while cursor < queue.len() {
+            let i = queue[cursor]
+            cursor += 1
+            let p = cell(i, width, step, photo.w, photo.h)
+            nearest = fmin(nearest, square(p[0].to_f32() - origin[0]) + square(p[1].to_f32() - origin[1]))
+            if i % width > 0 { claim(mut mask, mut queue, i - 1) }
+            if i % width + 1 < width { claim(mut mask, mut queue, i + 1) }
+            if i >= width { claim(mut mask, mut queue, i - width) }
+            if i + width < n { claim(mut mask, mut queue, i + width) }
+        }
+        if queue.len() < 12 { continue }
+        let radius = umax(photo.w, photo.h).to_f32() * 0.08
+        let score = queue.len().to_f32().sqrt() / (radius * radius + nearest)
+        if score > best {
+            best = score
+            selected = queue.clone()
+        }
+    }
+    selected
+}
+
+/// Marks gaps enclosed by skin with 128, so dark ink can be covered without painting beyond the limb.
+priv fn fill_gaps(mut mask: Vec<u8>, width: u64) {
+    let n = mask.len()
+    let queue: Vec<u64> = []
+    for i in 0..n {
+        if mask[i] == 0 && (i < width || i >= n - width || i % width == 0 || i % width == width - 1) {
+            queue.push(i)
+            mask[i] = 1
+        }
+    }
+    while queue.try_pop() is .Some(i) {
+        let near: [u64; 4] = [i.wrapping_sub(width), i + width, i.wrapping_sub(1), i + 1]
+        for j in near {
+            if j < n && mask[j] == 0 {
+                mask[j] = 1
+                queue.push(j)
+            }
+        }
+    }
+    for v in mut mask {
+        if v == 1 { v = 0 } else if v == 0 { v = 128 }
+    }
+}
+
+pub fn SkinMap.detect(photo: Pix, origin: [f32; 2]) -> Option<SkinMap> {
+    let w = photo.w
+    let h = photo.h
+    let step = umax(div_ceil(umax(w, h), 256), 1)
+    let width = div_ceil(w, step)
+    let height = div_ceil(h, step)
+    let mask = Vec.zeroed_u8(width * height)
+    for i in 0..mask.len() {
+        let p = cell(i, width, step, w, h)
+        if is_skin(photo.at(p[0], p[1])) { mask[i] = 1 }
+    }
+    let selected = nearest_region(mut mask, width, step, photo, origin)
+    if selected.len() == 0 { return .None }
+    let n = selected.len().to_f32()
+    let cx: f32 = 0.0
+    let cy: f32 = 0.0
+    for i in selected {
+        mask[i] = 255
+        let p = cell(i, width, step, w, h)
+        cx += p[0].to_f32()
+        cy += p[1].to_f32()
+    }
+    cx /= n
+    cy /= n
+    let sum: [u64; 3] = [0, 0, 0]
+    let distance = std.f32.MAX
+    let seed: [f32; 2] = [cx, cy]
+    for i in selected {
+        let p = cell(i, width, step, w, h)
+        let c = photo.at(p[0], p[1])
+        for k in 0..3u64 { sum[k] += c[k].to_u64() }
+        let d = square(p[0].to_f32() - cx) + square(p[1].to_f32() - cy)
+        if d < distance {
+            distance = d
+            seed = [p[0].to_f32(), p[1].to_f32()]
+        }
+    }
+    let count = selected.len()
+    fill_gaps(mut mask, width)
+    .Some(SkinMap {
+        width, step, mask: move mask, seed,
+        color: [(sum[0] / count).to_u8(), (sum[1] / count).to_u8(), (sum[2] / count).to_u8(), 255],
+    })
+}
+
+@inline
+pub fn SkinMap.classify(m: SkinMap, x: u64, y: u64) -> u8 { m.mask[y / m.step * m.width + x / m.step] }
+
+/// How the skin under a design changes its ink.
+pub struct Veil {
+    center: [f32; 3]
+    shape: Wrap
+    map: Option<SkinMap>
+}
+
+@inline
+priv fn tone(p: [u8; 4]) -> [f32; 3] {
+    let r = p[0].to_f32()
+    let g = p[1].to_f32()
+    let b = p[2].to_f32()
+    let light = 0.299 * r + 0.587 * g + 0.114 * b
+    let scale = 1.0 / (light + 40.0)
+    [light, (r - g) * scale, (b - g) * scale]
+}
+
+priv fn bound(v: i64, n: u64) -> u64 {
+    if v < 0 { 0 } else { umin(v.to_u64(), n - 1) }
+}
+
+priv fn median9(v: [f32; 9]) -> f32 {
+    let s = v
+    for i in 1..9u64 {
+        let j = i
+        while j > 0 && s[j - 1] > s[j] {
+            let t = s[j]
+            s[j] = s[j - 1]
+            s[j - 1] = t
+            j -= 1
+        }
+    }
+    s[4]
+}
+
+pub fn Wrap.veil(s: Wrap, photo: Pix, x: f32, y: f32) -> Option<Veil> {
+    if s.texture == 0.0 && s.age == 0.0 && s.occlusion == 0.0 && s.skin == 0.0 && s.cover == 0.0 { return .None }
+    let px = (x + 0.5) * photo.w.to_f32()
+    let py = (y + 0.5) * photo.h.to_f32()
+    let map: Option<SkinMap> = if s.skin > 0.0 || s.cover > 0.0 { SkinMap.detect(photo, [px, py]) } else { .None }
+    let r = umax(umin(photo.w, photo.h) / 100, 1).to_i64()
+    let tones: [[f32; 9]; 3] = [[0.0; 9]; 3]
+    for i in 0..9i64 {
+        let c = photo.at(bound(px.to_i64() + (i % 3 - 1) * r, photo.w), bound(py.to_i64() + (i / 3 - 1) * r, photo.h))
+        let t = tone(c)
+        for j in 0..3u64 { tones[j][i.to_u64()] = t[j] }
+    }
+    .Some(Veil { center: [median9(tones[0]), median9(tones[1]), median9(tones[2])], shape: s, map: move map })
+}
+
+/// Fades a pixel of ink over the skin below it and returns the substrate the ink blends with.
+pub fn Veil.apply(s: Veil, mut p: [u8; 4], below: [u8; 4], x: u64, y: u64) -> [u8; 4] {
+    let shape = s.shape
+    let base = s.center[0]
+    let substrate = below
+    let t = tone(below)
+    let light = t[0]
+    let alpha = 1.0 - shape.age * 0.46
+    match s.map {
+        .Some(map) => {
+            let zone = map.classify(x, y)
+            let reference = fmax(tone(map.color)[0], 1.0)
+            let old_ink = zone != 0 && below[3] >= 128 && light < reference * 0.78
+            if !(zone == 255 && is_skin(below)) {
+                let reveal = if old_ink { shape.cover } else { 0.0 }
+                alpha *= 1.0 - shape.skin * (1.0 - reveal)
+            }
+            if old_ink && shape.cover > 0.0 {
+                let density = 1.0 - tone(p)[0] / 255.0
+                let strength = shape.cover * (1.0 - light / reference)
+                alpha *= 1.0 - strength * (1.0 - density)
+                for i in 0..3u64 {
+                    let lift = if map.color[i] > below[i] { (map.color[i] - below[i]).to_f32() } else { 0.0 }
+                    substrate[i] = (below[i].to_f32() + lift * strength * density + 0.5).to_u8()
+                }
+            }
+        },
+        .None => { alpha *= 1.0 - shape.skin },
+    }
+    if shape.occlusion > 0.0 {
+        let difference = (t[1] - s.center[1]).abs() + (t[2] - s.center[2]).abs()
+        let shade = (light - base).abs() / (base + 75.0)
+        let distance = difference + fmax(shade - 0.33, 0.0) * 1.2
+        alpha *= 1.0 - shape.occlusion * clampf((distance - 0.12) / 0.15, 0.0, 1.0)
+    }
+    if shape.texture > 0.0 {
+        let highlight = clampf((light - base) / (base + 24.0), -0.25, 0.7)
+        alpha *= 1.0 - shape.texture * (0.16 + highlight * 0.62)
+    }
+    if shape.age > 0.0 {
+        let lum = tone(p)[0]
+        let fade: [f32; 3] = [0.08, 0.21, 0.24]
+        for i in 0..3u64 {
+            let c = p[i].to_f32()
+            let faded = lum + (255.0 - lum) * fade[i]
+            p[i] = (c + shape.age * 0.64 * (faded - c) + 0.5).to_u8()
+        }
+    }
+    p[3] = (p[3].to_f32() * alpha + 0.5).to_u8()
+    substrate
+}

@@ -1,0 +1,157 @@
+namespace ink
+
+// The app's Rust engine resizes with the `image` crate. These filters repeat its arithmetic,
+// because the resampling in Blood's image package follows Pillow and gives other pixels.
+
+@derive(Copy, Eq)
+pub enum Kernel { Triangle, Lanczos3 }
+
+priv fn sinc(t: f32) -> f32 {
+    let a = t * std.f32.PI
+    if t == 0.0 { 1.0 } else { a.sin() / a }
+}
+
+priv fn Kernel.weight(k: Kernel, x: f32) -> f32 {
+    match k {
+        .Triangle => if x.abs() < 1.0 { 1.0 - x.abs() } else { 0.0 },
+        .Lanczos3 => if x.abs() < 3.0 { sinc(x) * sinc(x / 3.0) } else { 0.0 },
+    }
+}
+
+priv struct Window { left: u64, weights: Vec<f32> }
+
+priv fn window(k: Kernel, from: u64, to: u64, out: u64) -> Window {
+    let ratio = from.to_f32() / to.to_f32()
+    let sratio = if ratio < 1.0 { 1.0 } else { ratio }
+    let reach = (if k is .Triangle { 1.0 } else { 3.0 }) * sratio
+    let center = (out.to_f32() + 0.5) * ratio
+    let left = umin((center - reach).floor().to_u64(), from - 1)
+    let right = umin(umax((center + reach).ceil().to_u64(), left + 1), from)
+    let c = center - 0.5
+    let weights = Vec.with_capacity<f32>(right - left)
+    let sum: f32 = 0.0
+    for i in left..right {
+        let v = k.weight((i.to_f32() - c) / sratio)
+        weights.push(v)
+        sum += v
+    }
+    for w in mut weights { w /= sum }
+    Window { left, weights: move weights }
+}
+
+@inline(always)
+priv fn to_byte(x: f32) -> u8 { clampf(x, 0.0, 255.0).round().to_u8() }
+
+/// Adds one weighted source row to a row of sums.
+priv fn add_row(mut sums: [f32], src: [u8], w: f32) {
+    for i in 0..sums.len() { sums[i] += src[i].to_f32() * w }
+}
+
+pub fn resample(px: [u8], ch: u64, w: u64, h: u64, nw: u64, nh: u64, k: Kernel) -> Vec<u8> {
+    let stride = w * ch
+    let tall: Vec<f32> = Vec.filled(stride * nh, 0.0)
+    for y in 0..nh {
+        let win = window(k, h, nh, y)
+        for i in 0..win.weights.len() {
+            let o = (win.left + i) * stride
+            add_row(mut tall[y * stride..(y + 1) * stride], px[o..o + stride], win.weights[i])
+        }
+    }
+    let out = Vec.zeroed_u8(nw * nh * ch)
+    for x in 0..nw {
+        let win = window(k, w, nw, x)
+        for y in 0..nh {
+            for c in 0..ch {
+                let t: f32 = 0.0
+                let o = y * stride + win.left * ch + c
+                for i in 0..win.weights.len() { t += tall[o + i * ch] * win.weights[i] }
+                out[(y * nw + x) * ch + c] = to_byte(t)
+            }
+        }
+    }
+    out
+}
+
+pub fn Pix.resize(p: Pix, w: u64, h: u64, k: Kernel) -> Pix {
+    if p.w == w && p.h == h { return p.clone() }
+    Pix { w, h, px: resample(p.px, 4, p.w, p.h, w, h, k) }
+}
+
+pub fn Gray.resize(p: Gray, w: u64, h: u64, k: Kernel) -> Gray {
+    if p.w == w && p.h == h { return p.clone() }
+    Gray { w, h, px: resample(p.px, 1, p.w, p.h, w, h, k) }
+}
+
+/// Fits both sides into `limit` keeping the aspect ratio, as `DynamicImage::resize` does.
+pub fn Pix.fit_within(p: Pix, limit: u64, k: Kernel) -> Pix {
+    let a = limit.to_f64() / p.w.to_f64()
+    let b = limit.to_f64() / p.h.to_f64()
+    let r = if a < b { a } else { b }
+    p.resize(umax((p.w.to_f64() * r).round().to_u64(), 1), umax((p.h.to_f64() * r).round().to_u64(), 1), k)
+}
+
+priv fn gaussian(sigma: f32) -> Vec<f32> {
+    let size = fmax(((sigma - 0.8) / 0.3 + 1.0) * 2.0 + 1.0, 3.0).to_u64()
+    let n = if size % 2 == 0 { size + 1 } else { size }
+    let scale = 1.0 / ((2.0 * std.f32.PI).sqrt() * sigma)
+    let mean = (n / 2).to_f32()
+    let out = Vec.with_capacity<f32>(n)
+    let sum: f32 = 0.0
+    for x in 0..n {
+        let v = (-0.5 * square((x.to_f32() - mean) / sigma)).exp() * scale
+        out.push(v)
+        sum += v
+    }
+    let inverse = 1.0 / sum
+    for v in mut out { v *= inverse }
+    out
+}
+
+/// One pass of a symmetric kernel. `step` is the distance between neighbours on the axis.
+priv fn sweep(src: Vec<f32>, w: u64, h: u64, kernel: Vec<f32>, rows: bool) -> Vec<f32> {
+    let half = kernel.len() / 2
+    let out: Vec<f32> = Vec.filled(src.len(), 0.0)
+    for y in 0..h {
+        for x in 0..w {
+            for c in 0..4u64 {
+                let sum = src[(y * w + x) * 4 + c] * kernel[half]
+                for i in 0..half {
+                    let d = half - i
+                    let (a, b) = if rows {
+                        (y * w + sub0(x, d), y * w + umin(x + d, w - 1))
+                    } else {
+                        (sub0(y, d) * w + x, umin(y + d, h - 1) * w + x)
+                    }
+                    sum += (src[a * 4 + c] + src[b * 4 + c]) * kernel[i]
+                }
+                out[(y * w + x) * 4 + c] = sum
+            }
+        }
+    }
+    out
+}
+
+pub fn Pix.unsharpen(p: Pix, sigma: f32, threshold: i32) -> Pix {
+    let kernel = gaussian(sigma)
+    let soft = Vec.with_capacity<f32>(p.px.len())
+    for v in p.px { soft.push(v.to_f32()) }
+    let soft = sweep(sweep(soft, p.w, p.h, kernel, true), p.w, p.h, kernel, false)
+    let out = p.clone()
+    for i in 0..out.px.len() {
+        let v = p.px[i].to_i32()
+        let d = v - to_byte(soft[i]).to_i32()
+        if d.abs() > threshold {
+            let e = v + d
+            out.px[i] = (if e < 0 { 0 } else if e > 255 { 255 } else { e }).to_u8()
+        }
+    }
+    out
+}
+
+test "resize keeps flat color and averages halves" {
+    let p = Pix.filled(8, 6, [10, 20, 30, 255])
+    let q = p.resize(3, 2, .Triangle)
+    assert q.at(1, 1) == [10, 20, 30, 255]
+    assert p.resize(16, 12, .Lanczos3).at(7, 7) == [10, 20, 30, 255]
+    assert p.unsharpen(0.8, 6).px == p.px
+}

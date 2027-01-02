@@ -1,0 +1,224 @@
+namespace ink.nn
+
+// Reads the parts of the ONNX protobuf the three models use.
+
+@derive(Copy)
+priv struct Part { tag: u64, value: u64, from: u64, to: u64 }
+
+priv fn varint(d: [u8], mut at: u64) -> u64 {
+    let r: u64 = 0
+    let shift: u64 = 0
+    while at < d.len() && shift < 64 {
+        let b = d[at].to_u64()
+        at += 1
+        r |= (b & 127) << shift
+        if b < 128 { break }
+        shift += 7
+    }
+    r
+}
+
+priv fn next(d: [u8], mut at: u64, end: u64) -> Option<Part> fails { ink.Bad } {
+    if at >= end { return .None }
+    let key = varint(d, mut at)
+    let p = Part { tag: key >> 3, value: 0, from: at, to: at }
+    match key & 7 {
+        0 => { p.value = varint(d, mut at) },
+        1 => { at += 8 },
+        2 => {
+            let n = varint(d, mut at)
+            p.from = at
+            if n > end - at { fail bad("truncated file") }
+            at += n
+        },
+        5 => { at += 4 },
+        _ => fail bad("unknown field"),
+    }
+    p.to = at
+    .Some(p)
+}
+
+pub struct Attr {
+    name: str
+    f: f32 = 0.0
+    i: i64 = 0
+    s: str = ""
+    ints: Vec<i64> = []
+    tensor: Option<Tensor> = .None
+}
+
+pub struct Node {
+    op: str
+    inputs: Vec<u64>
+    outputs: Vec<u64>
+    attrs: Vec<Attr>
+}
+
+priv fn string(d: [u8], p: Part) -> str { std.text.from_utf8_lossy(d[p.from..p.to]) }
+
+/// Repeated integers come packed or one at a time.
+priv fn integers(d: [u8], p: Part, mut out: Vec<i64>) {
+    if p.from == p.to || d[p.from..p.to].len() == 0 {
+        return
+    }
+    let at = p.from
+    while at < p.to { out.push(varint(d, mut at).to_i64()) }
+}
+
+priv fn repeated(d: [u8], p: Part, packed: bool, mut out: Vec<i64>) {
+    if packed { integers(d, p, mut out) } else { out.push(p.value.to_i64()) }
+}
+
+priv fn word(d: [u8], at: u64, n: u64) -> u64 {
+    let r: u64 = 0
+    for i in 0..n { r |= d[at + i].to_u64() << (8 * i) }
+    r
+}
+
+priv struct Named { name: str, tensor: Tensor }
+
+priv fn tensor(d: [u8], from: u64, to: u64) -> Named fails { ink.Bad } {
+    let dims: Vec<i64> = []
+    let kind: u64 = 0
+    let name = ""
+    let raw: Option<Part> = .None
+    let ints: Vec<i64> = []
+    let reals: Vec<f32> = []
+    let at = from
+    while true {
+        let start = at
+        let .Some(p) = next(d, mut at, to)? else { break }
+        let packed = (d[start] & 7) == 2
+        match p.tag {
+            1 => repeated(d, p, packed, mut dims),
+            2 => { kind = p.value },
+            4 => {
+                for i in 0..(p.to - p.from) / 4 { reals.push(std.f32.from_bits(word(d, p.from + i * 4, 4).to_u32())) }
+            },
+            5 | 7 => repeated(d, p, packed, mut ints),
+            8 => { name = string(d, p) },
+            9 => { raw = .Some(p) },
+            _ => (),
+        }
+    }
+    let shape: Vec<u64> = []
+    for v in dims { shape.push(v.to_u64()) }
+    let n = count(shape)
+    let p = raw ?? Part { tag: 0, value: 0, from: 0, to: 0 }
+    let bytes = p.to - p.from
+    let data: Data = match kind {
+        1 => {
+            for i in 0..bytes / 4 { reals.push(std.f32.from_bits(word(d, p.from + i * 4, 4).to_u32())) }
+            if reals.len() != n { fail bad("tensor size") }
+            .Real(move reals)
+        },
+        3 => {
+            let v = std.slice.to_vec(d[p.from..p.to])
+            for i in ints { v.push((i & 255).to_u8()) }
+            if v.len() != n { fail bad("tensor size") }
+            .Byte(move v)
+        },
+        6 | 7 => {
+            let size: u64 = if kind == 7 { 8 } else { 4 }
+            if bytes == n * size {
+                for i in 0..n {
+                    let v = word(d, p.from + i * size, size)
+                    ints.push(if kind == 7 { v.to_i64() } else { v.to_u32().to_i32().to_i64() })
+                }
+            }
+            if ints.len() != n { fail bad("tensor size") }
+            .Whole(move ints)
+        },
+        _ => fail bad("unsupported tensor type"),
+    }
+    Named { name: move name, tensor: Tensor { shape: move shape, data: move data } }
+}
+
+priv fn attribute(d: [u8], from: u64, to: u64) -> Attr fails { ink.Bad } {
+    let a = Attr { name: "" }
+    let at = from
+    while true {
+        let start = at
+        let .Some(p) = next(d, mut at, to)? else { break }
+        match p.tag {
+            1 => { a.name = string(d, p) },
+            2 => { a.f = std.f32.from_bits(word(d, p.from, 4).to_u32()) },
+            3 => { a.i = p.value.to_i64() },
+            4 => { a.s = string(d, p) },
+            5 => {
+                let n = tensor(d, p.from, p.to)?
+                a.tensor = .Some(move n.tensor)
+            },
+            8 => repeated(d, p, (d[start] & 7) == 2, mut a.ints),
+            _ => (),
+        }
+    }
+    a
+}
+
+/// Values are numbered as they appear. Zero stands for an omitted input.
+priv fn slot(mut names: std.Map<str, u64>, name: str) -> u64 {
+    if name.len() == 0 { return 0 }
+    if names.get_view_str(name) is .Some(n) { return n }
+    let id = names.len() + 1
+    names.insert(name.clone(), id)
+    id
+}
+
+pub struct Graph {
+    nodes: Vec<Node>
+    constants: Vec<(u64, Tensor)>
+    input: u64
+    output: u64
+    slots: u64
+}
+
+pub fn read_graph(d: [u8]) -> Graph fails { ink.Bad } {
+    let from: u64 = 0
+    let to: u64 = 0
+    let at: u64 = 0
+    while next(d, mut at, d.len())? is .Some(p) {
+        if p.tag == 7 {
+            from = p.from
+            to = p.to
+        }
+    }
+    let names: std.Map<str, u64> = std.Map.new()
+    let g = Graph { nodes: [], constants: [], input: 0, output: 0, slots: 0 }
+    at = from
+    while next(d, mut at, to)? is .Some(p) {
+        match p.tag {
+            1 => {
+                let n = Node { op: "", inputs: [], outputs: [], attrs: [] }
+                let b = p.from
+                while next(d, mut b, p.to)? is .Some(q) {
+                    match q.tag {
+                        1 => n.inputs.push(slot(mut names, string(d, q))),
+                        2 => n.outputs.push(slot(mut names, string(d, q))),
+                        4 => { n.op = string(d, q) },
+                        5 => n.attrs.push(attribute(d, q.from, q.to)?),
+                        _ => (),
+                    }
+                }
+                g.nodes.push(move n)
+            },
+            5 => {
+                let t = tensor(d, p.from, p.to)?
+                let id = slot(mut names, t.name)
+                g.constants.push((id, move t.tensor))
+            },
+            11 | 12 => {
+                let b = p.from
+                while next(d, mut b, p.to)? is .Some(q) {
+                    if q.tag != 1 { continue }
+                    let id = slot(mut names, string(d, q))
+                    if p.tag == 11 && g.input == 0 { g.input = id }
+                    if p.tag == 12 && g.output == 0 { g.output = id }
+                }
+            },
+            _ => (),
+        }
+    }
+    g.slots = names.len() + 1
+    g
+}

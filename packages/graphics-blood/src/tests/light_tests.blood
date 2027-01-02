@@ -1,0 +1,144 @@
+namespace ink
+
+const WHITE: [f32; 3] = [1.0, 1.0, 1.0]
+
+priv fn bulb(x: f32, y: f32, z: f32, color: [f32; 3]) -> std.json.Value {
+    jlist([Obj.new().num("x", x).num("y", y).num("z", z).num("power", 0.95).put("color", jnums(color)).done()])
+}
+
+priv fn flash_scene(lights: std.json.Value, backdrop: bool) -> std.json.Value {
+    with(with(one("aurora.png", 1024, 1536), "lights", lights), "backdrop", jbool(backdrop))
+}
+
+priv fn flash_image(mut e: Engine, state: std.json.Value, w: u64, h: u64, draft: bool) -> Pix
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    Scene.parse(state)?.render(mut e, ASSETS, w, h, draft)?
+}
+
+priv fn brightness(p: Pix, area: [u64; 4]) -> f32 {
+    let sum: f32 = 0.0
+    for y in area[1]..area[1] + area[3] {
+        for x in area[0]..area[0] + area[2] {
+            let c = p.at(x, y)
+            sum += c[0].to_f32() + c[1].to_f32() + c[2].to_f32()
+        }
+    }
+    sum / (area[2] * area[3] * 3).to_f32()
+}
+
+test "depth separates the subject without a frame at the border" {
+    provide { Platform } {
+        let s = estimate(open_pix("$ASSETS/aurora.png")?, MODELS)?
+        assert s.at(0.5, 0.67) > s.at(0.5, 0.3) + 0.2
+        assert s.at(0.45, 0.3) > s.at(0.04, 0.04) + 0.2
+        for i in 1..20u64 {
+            let t = i.to_f32() / 20.0
+            assert near(s.at(t, 0.0), s.at(t, 0.03), 0.12)
+            assert near(s.at(t, 1.0), s.at(t, 0.97), 0.12)
+            assert near(s.at(0.0, t), s.at(0.03, t), 0.12)
+            assert near(s.at(1.0, t), s.at(0.97, t), 0.12)
+        }
+    }
+}
+
+test "lamps follow their position and leave paper white" {
+    provide { Platform } {
+        let e = Engine.new(MODELS)
+        let cheek: [u64; 4] = [165, 185, 30, 40]
+        let rose: [u64; 4] = [275, 385, 25, 30]
+        let left = flash_image(mut e, flash_scene(bulb(-0.8, -0.1, 0.1, WHITE), false), 400, 600, false)?
+        let right = flash_image(mut e, flash_scene(bulb(0.8, -0.1, 0.1, WHITE), false), 400, 600, false)?
+        let front = flash_image(mut e, flash_scene(bulb(0.0, -0.1, 1.0, WHITE), false), 400, 600, false)?
+        let behind = flash_image(mut e, flash_scene(bulb(0.0, -0.1, -1.0, WHITE), false), 400, 600, false)?
+        assert brightness(left, cheek) > brightness(right, cheek) * 1.1
+        assert brightness(right, rose) > brightness(left, rose) * 1.1
+        assert brightness(front, cheek) > brightness(behind, cheek) * 1.2
+        for area in [[5u64, 5, 20, 20], [360, 570, 20, 20]] {
+            assert brightness(left, area) > 250.0 && brightness(right, area) > 250.0
+            assert brightness(front, area) > 250.0 && brightness(behind, area) > 250.0
+        }
+    }
+}
+
+priv fn tint(lit: Pix, source: Pix, x: u64, y: u64) -> f32 {
+    let a = lit.at(x, y)
+    let b = source.at(x, y)
+    (((a[0].to_f32() + 1.0) / (b[0].to_f32() + 1.0)) / ((a[1].to_f32() + 1.0) / (b[1].to_f32() + 1.0))).ln()
+}
+
+test "fine marks do not gain colored edges" {
+    provide { Platform } {
+        let e = Engine.new(MODELS)
+        let lights = parse_json(r#"[{"x":-0.87,"y":-0.33,"z":0.36,"power":0.94,"color":[0.2,0.9,0.83]},
+            {"x":0.91,"y":0.16,"z":0.38,"power":0.92,"color":[1.0,0.7,0.33]}]"#)?
+        let source = flash_image(mut e, flash_scene(jlist([]), false), 400, 600, false)?
+        for target in ["lights", "layers/0/lights"] {
+            let lit = flash_image(mut e, edit(one("aurora.png", 1024, 1536), target, lights), 400, 600, false)?
+            assert lit.at(165, 200) != source.at(165, 200)
+            // The cracks on this cheek gained opposite colors on each side in the old renderer.
+            let worst: f32 = 0.0
+            for y in 140..215u64 {
+                for x in 140..211u64 {
+                    if bmin(source.at(x, y)[0], source.at(x + 4, y)[0]) > 60 {
+                        worst = fmax(worst, (tint(lit, source, x, y) - tint(lit, source, x + 4, y)).abs())
+                    }
+                }
+            }
+            assert worst < 0.6
+        }
+    }
+}
+
+test "skin and fit read the photo without its lamps" {
+    provide { Platform } {
+        let e = Engine.new(MODELS)
+        let plain = scene_json(1024, 1536, [layer_json("aurora.png"), layer_json("aurora.png")])
+        let lit = edit(plain, "layers/0/lights", bulb(0.0, 0.0, -1.0, [1.0, 0.2, 0.2]))
+        let a = Scene.parse(plain)?
+        let b = Scene.parse(lit)?
+        assert a.photo_below(mut e, ASSETS, 1, 256)?.photo.px == b.photo_below(mut e, ASSETS, 1, 256)?.photo.px
+    }
+}
+
+test "layer lamps stay on the canvas when the layer changes" {
+    provide { Platform } {
+        let lab = Lab.new()?
+        let state = edit(one(lab.put(Pix.filled(120, 120, gray4(128)))?, 120, 120), "layers/0/lights", bulb(-0.8, 0.0, 0.2, WHITE))
+        let near_side: [u64; 4] = [35, 50, 10, 20]
+        let far_side: [u64; 4] = [75, 50, 10, 20]
+        let base = lab.render(state, 120, 120, false)?
+        assert brightness(base, near_side) > brightness(base, far_side) + 15.0
+        let changes = [edit(state, "layers/0/flip", jbool(true)), edit(state, "layers/0/rotation", jnum(180.0)), edit(state, "layers/0/scale", jnum(0.6))]
+        for changed in changes {
+            let img = lab.render(changed, 120, 120, false)?
+            assert brightness(img, near_side) > brightness(img, far_side) + 15.0
+        }
+        let moved = lab.render(edit(state, "layers/0/x", jnum(-0.2)), 120, 120, false)?
+        assert brightness(moved, far_side) - brightness(base, far_side) < 2.0
+        lab.close()
+    }
+}
+
+test "paper receives light and shadow unless it must stay blank" {
+    provide { Platform } {
+        let e = Engine.new(MODELS)
+        let beside: [u64; 4] = [262, 150, 20, 20]
+        let corner: [u64; 4] = [5, 425, 15, 15]
+        let back = bulb(0.5, -0.3, -1.0, WHITE)
+        for draft in [false, true] {
+            let front = flash_image(mut e, flash_scene(bulb(0.0, -0.1, 1.0, WHITE), true), 300, 450, draft)?
+            assert brightness(front, beside) > 235.0
+            let left = flash_image(mut e, flash_scene(bulb(-0.8, -0.1, 0.1, WHITE), true), 300, 450, draft)?
+            let right = flash_image(mut e, flash_scene(bulb(0.8, -0.1, 0.1, WHITE), true), 300, 450, draft)?
+            assert brightness(right, beside) > brightness(left, beside) + 40.0
+            let behind = flash_image(mut e, flash_scene(back, true), 300, 450, draft)?
+            assert brightness(behind, beside) > brightness(behind, corner) + 80.0
+            assert brightness(behind, corner) < 140.0
+        }
+        let lit = Scene.parse(flash_scene(back, true))?
+        let plain = Scene.parse(flash_scene(jlist([]), true))?
+        assert lit.transparent(mut e, ASSETS, 300, 450, true)?.at(12, 430) == plain.transparent(mut e, ASSETS, 300, 450, true)?.at(12, 430)
+        let stencil = with(with(one("aurora.png", 1024, 1536), "lights", back), "style", jstr("stencil"))
+        assert brightness(flash_image(mut e, stencil, 300, 450, false)?, corner) > 250.0
+    }
+}

@@ -1,0 +1,103 @@
+namespace ink
+
+priv fn now_ms() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1_000_000).to_u64() }
+
+/// Writes and flushes a file to the disk, so a power cut cannot leave half a record.
+priv fn write_safe(path: str, text: str) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.write_durable(path, std.bytes.of_str(text), .Ordered) catch { _ => fail Bad { message: "Cannot write $path" } }
+}
+
+priv struct Lineage { series: str, revision: u64 }
+
+priv fn next_revision(dir: str, parent: str) -> Lineage needs { std.sys.Fs } fails { Bad } {
+    let series = identifier(read_record(dir, parent)?, "series")?
+    let last: u64 = 0
+    for v in catalog(dir)?.items {
+        if text_is(v, "series", series) { last = umax(last, index_of(v, "revision") ?? 0) }
+    }
+    if last >= 0xffff_ffff { fail Bad { message: "Version limit reached" } }
+    Lineage { series, revision: last + 1 }
+}
+
+/// Finds a saved version with the same content.
+priv fn find_same(dir: str, body: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { Bad } {
+    for item in catalog(dir)?.items {
+        let name = identifier(item, "id")?
+        let other = read_text("$dir/$name/studio.json") catch { _ => "" }
+        if other == body { return .Some(item.clone()) }
+    }
+    .None
+}
+
+priv fn save_version(mut e: Engine, root: str, dir: str, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let data = need(req, "data")?
+    let scene = current_scene(root, data)?
+    let fields = details(need(req, "details")?)?
+    let body = canonical(data)
+    let key = new_id()
+    let line = Lineage { series: key.clone(), revision: 1 }
+    if has(req, "parent") {
+        line = next_revision(dir, identifier(req, "parent")?)?
+    } else if is_true(req, "recover") {
+        if find_same(dir, body)? is .Some(item) { return item.clone() }
+    }
+    let item = Obj.new().int("format", 1).text("id", key).text("series", line.series).int("revision", line.revision)
+        .int("created", now_ms()).put("details", fields).put("approval", .Null).done()
+    let tmp = "$dir/.save-$key"
+    let path = "$dir/$key"
+    if exists(path) { fail Bad { message: "Please save again." } }
+    std.sys.Fs.create_dir(tmp) catch { _ => fail Bad { message: "Cannot create $tmp" } }
+    fill_version(mut e, root, tmp, scene, body, canonical(item)) catch {
+        Bad { message } => {
+            std.sys.Fs.remove_tree(tmp) catch { _ => () }
+            fail Bad { message }
+        },
+    }
+    rename_file(tmp, path)?
+    item
+}
+
+priv fn fill_version(mut e: Engine, root: str, tmp: str, scene: Scene, body: str, record: str)
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let size = scene.size(640)?
+    save_png("$tmp/preview.png", scene.render(mut e, root, size[0], size[1], false)?)?
+    write_safe("$tmp/studio.json", body)?
+    write_safe("$tmp/record.json", record)?
+}
+
+pub fn Engine.library(mut e: Engine, root: str, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let dir = "$root/library"
+    make_dir(dir)?
+    let action = text(req, "action")?
+    let out = Obj.new().text("action", action)
+    match action {
+        "list" => {
+            let all = catalog(dir)?
+            return Obj.done(Obj.int(Obj.put(move out, "items", jlist(all.items.clone())), "skipped", all.skipped))
+        },
+        "save" => return Obj.done(Obj.put(move out, "item", save_version(mut e, root, dir, req)?)),
+        "open" | "delete" | "approve" => (),
+        _ => fail Bad { message: "Unknown library action" },
+    }
+    let key = identifier(req, "id")?
+    let item = read_record(dir, key)?
+    let path = "$dir/$key"
+    let data = parse_json(read_text("$path/studio.json")?)?
+    if action == "delete" {
+        let version = index_of(data, "version") ?? 0
+        if version < 1 || version > 6 { fail Bad { message: "Unsupported project version" } }
+        std.sys.Fs.remove_tree(path) catch { _ => fail Bad { message: "Cannot remove $path" } }
+        return Obj.done(move out)
+    }
+    let _ = current_scene(root, data)?
+    if action == "open" { return Obj.done(Obj.put(Obj.put(move out, "item", item), "data", data)) }
+    if field(item, "approval").is_some() { fail Bad { message: "Approval already recorded." } }
+    let approval = Obj.new().text("signer", std.text.trim(project_text(req, "signer")?)).int("at", now_ms()).done()
+    item = with(item, "approval", approval)
+    let tmp = "$path/.approval-${new_id()}"
+    write_safe(tmp, canonical(item))?
+    rename_file(tmp, "$path/record.json")?
+    Obj.done(Obj.put(move out, "item", item))
+}

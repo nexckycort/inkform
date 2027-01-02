@@ -1,0 +1,66 @@
+namespace ink.abi
+
+// The `jni` package has no direct buffers and no way to read a string, so this calls the function table itself.
+const NEW_STRING: u64 = 163
+const STRING_LENGTH: u64 = 164
+const STRING_REGION: u64 = 220
+const BUFFER_ADDRESS: u64 = 230
+const BUFFER_CAPACITY: u64 = 231
+
+shareable extern service Jni {
+    @indirect fn new_string(f: u64, env: u64, @ptr units: [u16], n: i32) -> u64;
+    @indirect fn string_length(f: u64, env: u64, s: u64) -> i32;
+    @indirect fn string_region(f: u64, env: u64, s: u64, start: i32, n: i32, @ptr mut out: [u16]);
+    @indirect fn buffer_address(f: u64, env: u64, b: u64) -> u64;
+    @indirect fn buffer_capacity(f: u64, env: u64, b: u64) -> i64;
+}
+
+priv fn slot(env: u64, n: u64) -> u64 needs { std.Unsafe } {
+    std.ffi.Ptr.from_raw<u64>(std.ffi.Ptr.from_raw<u64>(env).read()).read_at(n)
+}
+
+priv fn java_text(env: u64, s: u64) -> Option<str> needs { std.Unsafe, Jni } {
+    if s == 0 { return .None }
+    let n = Jni.string_length(slot(env, STRING_LENGTH), env, s)
+    let units: Vec<u16> = Vec.from_fn(n.to_u64(), { _ => 0 })
+    if n > 0 { Jni.string_region(slot(env, STRING_REGION), env, s, 0, n, mut units) }
+    match try std.sys.utf16_slice_to_utf8(units) { .Ok(text) => .Some(text), .Err(_) => .None }
+}
+
+@export("Java_cc_evuo_inkform_BloodEngine_open")
+pub fn j_open(env: u64, _self: u64, models: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni } { open(java_text(env, models) ?? "") } }
+}
+
+@export("Java_cc_evuo_inkform_BloodEngine_close")
+pub fn j_close(_env: u64, _self: u64, handle: u64) -> bool { std.hot.try_box_drop<Session>(handle) }
+
+@export("Java_cc_evuo_inkform_BloodEngine_command")
+pub fn j_command(env: u64, _self: u64, handle: u64, dir: u64, req: u64) -> u64 {
+    provide { std.Unsafe } { provide { Jni, ink.Platform } {
+        let .Some(root) = java_text(env, dir) else { return 0 }
+        let .Some(request) = java_text(env, req) else { return 0 }
+        let .Some(text) = command(handle, root, request) else { return 0 }
+        let units = std.utf16.utf8_to_utf16(text)
+        Jni.new_string(slot(env, NEW_STRING), env, units, units.len().to_i32())
+    } }
+}
+
+@export("Java_cc_evuo_inkform_BloodEngine_draw")
+pub fn j_draw(env: u64, _self: u64, handle: u64, dir: u64, req: u64, buffer: u64) -> bool {
+    provide { std.Unsafe } { provide { Jni, ink.Platform } {
+        let .Some(root) = java_text(env, dir) else { return false }
+        let .Some(request) = java_text(env, req) else { return false }
+        if buffer == 0 { return false }
+        let address = Jni.buffer_address(slot(env, BUFFER_ADDRESS), env, buffer)
+        let size = Jni.buffer_capacity(slot(env, BUFFER_CAPACITY), env, buffer)
+        if address == 0 || size <= 0 { return false }
+        let pixels: Vec<u8> = []
+        pixels.resize_u8(size.to_u64(), 0)
+        if !paint(handle, root, request, mut pixels) { return false }
+        // Blood cannot borrow memory it does not own as a slice, so the frame is copied once.
+        let to = std.ffi.MutPtr.from_raw<u8>(address)
+        for i in 0..pixels.len() { to.write_at(i, pixels[i]) }
+        true
+    } }
+}

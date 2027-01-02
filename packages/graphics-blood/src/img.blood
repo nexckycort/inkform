@@ -1,0 +1,157 @@
+namespace ink
+
+/// The only failure the engine reports. Callers show the message as it is.
+pub struct Bad { message: str }
+
+/// Straight RGBA, four bytes per pixel.
+pub struct Pix {
+    w: u64
+    h: u64
+    px: Vec<u8>
+}
+
+pub struct Gray {
+    w: u64
+    h: u64
+    px: Vec<u8>
+}
+
+pub fn Pix.filled(w: u64, h: u64, c: [u8; 4]) -> Pix {
+    let px = Vec.with_capacity_u8(w * h * 4)
+    for _ in 0..w * h {
+        px.push_bytes(c)
+    }
+    Pix { w, h, px: move px }
+}
+
+pub fn Pix.new(w: u64, h: u64) -> Pix {
+    Pix { w, h, px: Vec.zeroed_u8(w * h * 4) }
+}
+
+@inline(always)
+pub fn rgba(px: [u8], i: u64) -> [u8; 4] {
+    let o = i * 4
+    [px[o], px[o + 1], px[o + 2], px[o + 3]]
+}
+
+@inline(always)
+pub fn Pix.at(p: Pix, x: u64, y: u64) -> [u8; 4] {
+    rgba(p.px, y * p.w + x)
+}
+
+@inline(always)
+pub fn put(mut px: [u8], i: u64, c: [u8; 4]) {
+    let o = i * 4
+    px[o] = c[0]
+    px[o + 1] = c[1]
+    px[o + 2] = c[2]
+    px[o + 3] = c[3]
+}
+
+pub fn Pix.set(mut p: Pix, x: u64, y: u64, c: [u8; 4]) {
+    let i = y * p.w + x
+    put(mut p.px, i, c)
+}
+
+pub fn Gray.filled(w: u64, h: u64, v: u8) -> Gray {
+    Gray { w, h, px: Vec.filled(w * h, v) }
+}
+
+@inline(always)
+pub fn Gray.at(p: Gray, x: u64, y: u64) -> u8 {
+    p.px[y * p.w + x]
+}
+
+@inline(always)
+pub fn umin(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+@inline(always)
+pub fn umax(a: u64, b: u64) -> u64 { if a > b { a } else { b } }
+@inline(always)
+pub fn bmin(a: u8, b: u8) -> u8 { if a < b { a } else { b } }
+@inline(always)
+pub fn bmax(a: u8, b: u8) -> u8 { if a > b { a } else { b } }
+@inline(always)
+pub fn fmin(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline(always)
+pub fn fmax(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+@inline(always)
+pub fn clampf(x: f32, lo: f32, hi: f32) -> f32 {
+    if x < lo { lo } else if x > hi { hi } else { x }
+}
+@inline(always)
+pub fn sub0(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+@inline(always)
+pub fn div_ceil(a: u64, b: u64) -> u64 { (a + b - 1) / b }
+@inline(always)
+pub fn unit(x: f32) -> bool { x >= 0.0 && x <= 1.0 }
+@inline(always)
+pub fn square(x: f32) -> f32 { x * x }
+pub fn radians(x: f32) -> f32 { x * (std.f32.PI / 180.0) }
+
+/// Rounds a scaled side the way every size in the engine is rounded.
+pub fn side(n: u64, f: f32) -> u64 { umax((n.to_f32() * f).round().to_u64(), 1) }
+
+@derive(Copy)
+priv struct Corners { a: u64, b: u64, c: u64, d: u64, wa: f32, wb: f32, wc: f32, wd: f32 }
+
+@inline(always)
+priv fn corners(w: u64, h: u64, x: f32, y: f32) -> Corners {
+    let uf = x.to_u64()
+    let vf = y.to_u64()
+    let uc = umin(uf + 1, w - 1)
+    let vc = umin(vf + 1, h - 1)
+    let ufw = x - uf.to_f32()
+    let vfw = y - vf.to_f32()
+    let ucw = (uf + 1).to_f32() - x
+    let vcw = (vf + 1).to_f32() - y
+    Corners {
+        a: vf * w + uf, b: vc * w + uf, c: vf * w + uc, d: vc * w + uc,
+        wa: ucw * vcw, wb: ucw * vfw, wc: ufw * vcw, wd: ufw * vfw,
+    }
+}
+
+@inline(always)
+priv fn blend4(px: [u8], k: Corners, step: u64, c: u64) -> u8 {
+    let v = k.wa * px[k.a * step + c].to_f32() + k.wb * px[k.b * step + c].to_f32()
+        + k.wc * px[k.c * step + c].to_f32() + k.wd * px[k.d * step + c].to_f32()
+    (v + 0.5).to_u8()
+}
+
+/// Coordinates must already be inside the image.
+@inline(always)
+pub fn bilinear(p: Pix, x: f32, y: f32) -> [u8; 4] {
+    let k = corners(p.w, p.h, x, y)
+    [blend4(p.px, k, 4, 0), blend4(p.px, k, 4, 1), blend4(p.px, k, 4, 2), blend4(p.px, k, 4, 3)]
+}
+
+/// Samples one channel of an image with `step` bytes per pixel.
+@inline(always)
+pub fn bilinear_one(px: [u8], w: u64, h: u64, step: u64, x: f32, y: f32) -> u8 {
+    blend4(px, corners(w, h, x, y), step, 0)
+}
+
+pub fn Pix.crop(p: Pix, x: u64, y: u64, w: u64, h: u64) -> Pix {
+    let px = Vec.with_capacity_u8(w * h * 4)
+    for row in y..y + h {
+        let o = (row * p.w + x) * 4
+        px.push_bytes(p.px[o..o + w * 4])
+    }
+    Pix { w, h, px: move px }
+}
+
+pub fn Gray.crop(p: Gray, x: u64, y: u64, w: u64, h: u64) -> Gray {
+    let px = Vec.with_capacity_u8(w * h)
+    for row in y..y + h {
+        let o = row * p.w + x
+        px.push_bytes(p.px[o..o + w])
+    }
+    Gray { w, h, px: move px }
+}
+
+test "bilinear keeps exact pixels and averages between them" {
+    let p = Pix.new(2, 1)
+    p.set(1, 0, [200, 100, 50, 255])
+    assert bilinear(p, 1.0, 0.0)[0] == 200
+    assert bilinear(p, 0.5, 0.0)[1] == 50
+    assert p.crop(1, 0, 1, 1).at(0, 0)[2] == 50
+}
