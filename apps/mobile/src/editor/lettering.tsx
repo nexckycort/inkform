@@ -18,6 +18,7 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, Range, s, Title } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Alert, Pressable, Text, TextInput, useLocale } from '../locale'
 import { letteringPreview } from './lettering-preview'
 
@@ -148,6 +149,7 @@ export function Lettering({ add, close, initial, masked }: Props) {
       close()
     } catch (error) {
       save(false)
+      reportError('lettering', error)
       Alert.alert(
         'Lettering',
         error instanceof Error ? error.message : 'Could not create lettering.'

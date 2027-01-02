@@ -14,6 +14,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, s, Title } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Text, TextInput, Alert, useLocale } from '../locale'
 import { calibrate, type Printer } from './calibration'
 import { PocketJet } from './pocketjet'
@@ -67,6 +68,7 @@ export function ExportSheet({ scene, close, share }: Props) {
     try {
       setCrop(await run('bounds', { scene }))
     } catch (e) {
+      reportError('measure', e)
       Alert.alert(
         'Trim white margins',
         e instanceof Error ? e.message : 'Could not measure the artwork.'
@@ -142,6 +144,7 @@ export function ExportSheet({ scene, close, share }: Props) {
         if (active) setResult({ options, plan })
       })
       .catch((e: unknown) => {
+        reportError('print-layout', e)
         if (active)
           setResult({
             options,

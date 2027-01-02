@@ -18,6 +18,7 @@ import {
 import { exportVideo, run } from '../../modules/inkform-engine/src'
 import { turntablePlan } from '../../modules/inkform-engine/src/timelapse'
 import { Button, mint, Range, s } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Alert, Text, useLocale } from '../locale'
 import {
   bodies,
@@ -58,7 +59,8 @@ function Session({ scene, retry }: { scene: Scene; retry: () => void }) {
       .then((result) => {
         if (active) loaded(result)
       })
-      .catch(() => {
+      .catch((e) => {
+        reportError('body-preview', e)
         if (active) loaded(null)
       })
     return () => {
@@ -161,6 +163,7 @@ function Model({ image, scene }: { image: SkImage; scene: Scene }) {
     try {
       await record(scene, body, values)
     } catch (error) {
+      reportError('turntable', error)
       Alert.alert(
         'Could not create the video',
         error instanceof Error ? error.message : 'Try again'

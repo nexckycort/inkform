@@ -6,6 +6,8 @@ mod fit;
 mod lettering;
 mod library;
 mod light;
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod nexo_panic;
 mod portable;
 mod print;
 mod psd;

@@ -14,6 +14,7 @@ minimumReleaseAgeExclude:
   - "@astrojs/runtime@0.1.9"
   - "@astrojs/vite-plugin-astro@0.1.10"
   - '@inkform/*'
+  - '@nexckycort/nexo@0.2.0'
   - '@react-native/*'
   - effect@4.2.1
 allowBuilds:

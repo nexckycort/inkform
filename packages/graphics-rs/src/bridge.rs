@@ -1,18 +1,41 @@
 use super::{command, preview};
 use std::path::Path;
 
+/// The Nexo SDK records crashes in the apps only. Tests on a computer do not link it.
+#[cfg(any(target_os = "android", target_os = "ios"))]
+mod panics {
+    pub use crate::nexo_panic::recovered;
+    pub fn watch() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(crate::nexo_panic::watch);
+    }
+}
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod panics {
+    pub fn recovered() {}
+    pub fn watch() {}
+}
+
 fn run(root: &str, req: &str) -> String {
+    panics::watch();
     std::panic::catch_unwind(|| match command(Path::new(root), req) {
         Ok(value) => value.to_string(),
         Err(e) => serde_json::json!({"error":e.to_string()}).to_string(),
     })
-    .unwrap_or_else(|_| r#"{"error":"Engine error"}"#.into())
+    .unwrap_or_else(|_| {
+        panics::recovered();
+        r#"{"error":"Engine error"}"#.into()
+    })
 }
 fn draw(root: &str, req: &str, buf: &mut [u8]) -> bool {
+    panics::watch();
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         preview(Path::new(root), req, buf).is_ok()
     }))
-    .unwrap_or(false)
+    .unwrap_or_else(|_| {
+        panics::recovered();
+        false
+    })
 }
 
 #[cfg(target_os = "android")]
