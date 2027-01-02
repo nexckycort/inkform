@@ -12,7 +12,13 @@ curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
 echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
 unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
 
-runtime=$(xcrun simctl list runtimes available -j | jq -er '[.runtimes[] | select(.platform == "iOS")] | max_by(.version | split(".") | map(tonumber)) | .identifier')
+# A fresh runner lists no runtimes until CoreSimulator finishes starting.
+for _ in {1..30}; do
+  runtime=$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | max_by(.version | split(".") | map(tonumber)) | .identifier // empty')
+  [[ -n "$runtime" ]] && break
+  sleep 4
+done
+[[ -n "$runtime" ]] || { echo "::error::No iOS simulator runtime"; exit 1; }
 udid=$(xcrun simctl list devices available -j | jq -er --arg runtime "$runtime" '[.devices[$runtime][] | select(.name | test("^iPhone [0-9]+ Pro$"))][0].udid')
 echo "Recording on $runtime"
 xcrun simctl boot "$udid"
