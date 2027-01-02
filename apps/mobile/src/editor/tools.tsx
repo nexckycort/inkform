@@ -3,6 +3,7 @@ import {
   colors,
   defaultLights,
   editLayer,
+  frontDepth,
   Layer,
   Light,
   replace,
@@ -181,7 +182,14 @@ export function Lighting({
               size={size}
               light={light}
               move={(x, y) =>
-                preview(update({ x, y, power: light.power || 0.5 }))
+                preview(
+                  update({
+                    x,
+                    y,
+                    z: frontDepth(x, y),
+                    power: light.power || 0.5,
+                  })
+                )
               }
               end={finish}
             />

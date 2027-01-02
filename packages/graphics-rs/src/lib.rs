@@ -5,6 +5,7 @@ mod color;
 mod fit;
 mod lettering;
 mod library;
+mod light;
 mod portable;
 mod print;
 mod psd;

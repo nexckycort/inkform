@@ -13,6 +13,7 @@ mod rebuild_tests;
 mod regions;
 #[path = "brush/subject.rs"]
 mod subject;
+pub(crate) use subject::threads;
 #[cfg(test)]
 #[path = "brush/tests.rs"]
 mod tests;

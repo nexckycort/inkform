@@ -1,4 +1,4 @@
-import { colors, rgb, type Light } from '@inkform/core'
+import { colors, frontDepth, rgb, type Light } from '@inkform/core'
 import { palette } from '@inkform/theme'
 import { View } from 'react-native'
 import { s } from '../components/ui'
@@ -25,8 +25,20 @@ export function LightPresets({
           onPress={() =>
             set(
               [
-                { x: -0.87, y: -0.33, color: rgb(colors[left]), power: key },
-                { x: 0.91, y: 0.16, color: rgb(colors[right]), power: fill },
+                {
+                  x: -0.87,
+                  y: -0.33,
+                  z: frontDepth(-0.87, -0.33),
+                  color: rgb(colors[left]),
+                  power: key,
+                },
+                {
+                  x: 0.91,
+                  y: 0.16,
+                  z: frontDepth(0.91, 0.16),
+                  color: rgb(colors[right]),
+                  power: fill,
+                },
               ],
               name
             )

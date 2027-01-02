@@ -100,3 +100,12 @@ The signed Android release was installed over the offline editor on the API 37 e
 4. In 3D body preview, try each body and skin tone, move the design around the body and share the video. Check for a full turn without banding.
 
 On January 2, 2027 this walkthrough ran in a release build on an Android 13 x86_64 emulator in English, with a partial check in Spanish. The APK requests no Internet permission. Keep on skin took under one second on that host. The 48-frame video took about two seconds. The emulated camera confirmed placement, angle, loss on a repeating pattern and the shared photo. The shared photo previously lost the aspect correction of the camera image. Tilt was checked only with synthetic frames, where C and Kotlin gave identical poses. Physical phones, iOS and low-end timing remain untested.
+
+## Depth lighting
+
+1. Import a portrait and a flash design on white paper. Apply Studio, Split and Neon. Zoom in on hair and fine lines. They must not gain colored edges, and the paper must stay white.
+2. Drag a lamp from left to right. The lit side must follow it without stalls. Repeat on a low-end phone and record the first render separately.
+3. Light a photo of a person, place a design over it and run Keep on skin. The result must match the unlit photo.
+4. Open a project saved by an earlier version with lamps on. Check their direction, then save, reopen and export.
+
+Rust tests cover lamp position, paper, colored edges, depth at the border and detection on a lit photo. The engine suite also passed on an Android 13 x86_64 emulator without AVX2. The app itself, physical phones and iOS remain untested.

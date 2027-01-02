@@ -43,7 +43,7 @@ test('branching from original drops redo and bounded history keeps original', ()
 test('project schema accepts saved projects and rejects corrupt or newer versions', () => {
   const current = sample()
   expect(decodeStudio(JSON.parse(JSON.stringify(current)))).toEqual(current)
-  expect(() => decodeStudio({ ...current, version: 6 })).toThrow('Update')
+  expect(() => decodeStudio({ ...current, version: 7 })).toThrow('Update')
   expect(() => decodeStudio({ ...current, index: 87 })).toThrow()
   expect(() => decodeStudio({})).toThrow()
 })
@@ -212,7 +212,7 @@ test('v3 placement migrates flat and wrap changes stay local to the layer and hi
 test('v4 history migrates without inventing masks, and v5 preserves mask references', () => {
   const legacy = { ...sample(), version: 4 }
   const migrated = decodeStudio(legacy)
-  expect(migrated.version).toBe(5)
+  expect(migrated.version).toBe(6)
   expect(migrated.entries).toEqual(legacy.entries)
   const base = migrated.entries[1]!.scene
   const next = commit(migrated, editLayer(base, 0, { mask: '302.png' }), 'Mask')
@@ -225,6 +225,24 @@ test('v4 history migrates without inventing masks, and v5 preserves mask referen
   expect(() =>
     decodeStudio(commit(next, { ...base, width: 4097 }, 'Oversize'))
   ).toThrow()
+})
+
+test('version 5 lamps keep their direction in front of the subject after migration', () => {
+  const project = JSON.parse(JSON.stringify(sample()))
+  const scene = project.entries[1].scene
+  scene.layers[0].skinMask = '7.png'
+  scene.lights[0] = { ...scene.lights[0], x: -0.6, y: 0 }
+  for (const entry of project.entries)
+    for (const target of [entry.scene, ...entry.scene.layers])
+      for (const light of target.lights) delete light.z
+  expect(() => decodeStudio(project)).toThrow('Missing light depth')
+  const migrated = decodeStudio({ ...project, version: 5 })
+  const next = migrated.entries[1]!.scene
+  expect(migrated.version).toBe(6)
+  expect(next.lights[0]).toMatchObject({ x: -0.6, y: 0, z: 0.8 })
+  expect(next.layers[0]!.skinMask).toBe('7.png')
+  expect(next.layers[0]!.lights).toEqual(defaultLights())
+  expect(decodeStudio(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated)
 })
 
 test('editable lettering persists with the rasterized source in saved designs', () => {

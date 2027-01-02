@@ -4,6 +4,7 @@ import { stencilPresets, type Stencil } from './stencil.ts'
 export { stencilPresets, type Stencil } from './stencil.ts'
 import {
   defaultLights,
+  frontDepth,
   neutralGrade,
   type Grade,
   type Light,
@@ -11,6 +12,7 @@ import {
 export {
   colors,
   defaultLights,
+  frontDepth,
   neutralGrade,
   rgb,
   linear,
@@ -62,7 +64,7 @@ export type Stroke = {
   restore: boolean
 }
 export type Entry = { title: string; scene: Scene }
-export type Studio = { version: 5; entries: Entry[]; index: number }
+export type Studio = { version: 6; entries: Entry[]; index: number }
 export const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(v, b))
 export const layer = (file: string, name = 'Original'): Layer => ({
@@ -93,7 +95,7 @@ export function scene(image: ImageFile): Scene {
   }
 }
 export const initial = (image: ImageFile): Studio => ({
-  version: 5,
+  version: 6,
   index: 0,
   entries: [{ title: 'Original', scene: scene(image) }],
 })
@@ -116,7 +118,7 @@ export function commit(state: Studio, next: Scene, title: string): Studio {
     { title, scene: next },
   ]
   if (entries.length > 60) entries.splice(1, 1)
-  return { version: 5, entries, index: entries.length - 1 }
+  return { version: 6, entries, index: entries.length - 1 }
 }
 export function replace<T>(arr: T[], i: number, delta: Partial<T>) {
   return arr.map((it, j) => (j === i ? { ...it, ...delta } : it))
@@ -170,6 +172,7 @@ export function aimLight(
   const lights = replace(lamps, index, {
     x: x / radius,
     y: y / radius,
+    z: frontDepth(x / radius, y / radius),
     power: lamp.power || 0.8,
   })
   return selected ? editLayer(base, target, { lights }) : { ...base, lights }

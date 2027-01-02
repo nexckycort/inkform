@@ -1,5 +1,10 @@
 import * as Schema from 'effect/Schema'
-import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
+import {
+  defaultLights,
+  frontDepth,
+  gradeSchema,
+  neutralGrade,
+} from './adjustments.ts'
 import type { Studio } from './index.ts'
 import { letteringSchema } from './lettering.ts'
 import { libraryDecoder } from './library.ts'
@@ -17,6 +22,7 @@ const dimension = Schema.Int.check(
 const light = Schema.Struct({
   x: coordinate,
   y: coordinate,
+  z: Schema.optionalKey(coordinate),
   power: unit,
   color: Schema.Tuple([unit, unit, unit]),
 })
@@ -82,14 +88,26 @@ const scene = Schema.Struct({
     })
   ),
 })
-export const PROJECT_VERSION = 5
+export const PROJECT_VERSION = 6
 const studio = Schema.Struct({
-  version: Schema.Literals([1, 2, 3, 4, PROJECT_VERSION]),
+  version: Schema.Literals([1, 2, 3, 4, 5, PROJECT_VERSION]),
   index: Schema.Int,
   entries: Schema.Array(Schema.Struct({ title: Schema.String, scene })).check(
     Schema.isBetweenLength(1, 60)
   ),
 })
+function placeLight(
+  light: (typeof scene.Type)['lights'][number],
+  version: number
+) {
+  if (version >= 6 && light.z === undefined)
+    throw new Error('Missing light depth')
+  return {
+    ...light,
+    z: light.z ?? frontDepth(light.x, light.y),
+    color: [...light.color],
+  }
+}
 const decode = Schema.decodeUnknownSync(studio)
 export function decodeStudio(value: unknown): Studio {
   if (
@@ -143,13 +161,10 @@ export function decodeStudio(value: unknown): Studio {
               ...item,
               ...placement,
               grade: item.grade,
-              lights: item.lights.map((l) => ({ ...l, color: [...l.color] })),
+              lights: item.lights.map((l) => placeLight(l, project.version)),
             }
           }),
-          lights: entry.scene.lights.map((it) => ({
-            ...it,
-            color: [...it.color],
-          })),
+          lights: entry.scene.lights.map((l) => placeLight(l, project.version)),
         },
       }
     }),

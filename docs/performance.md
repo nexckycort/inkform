@@ -50,3 +50,16 @@ A separate host check compared both brush actions on the same two illustrations 
 On the API 37 Medium Phone emulator, the 420 × 420 three-layer test project used 132,813 KiB PSS before the first AI cutout and 135,121 KiB after it settled. The preceding release used 106,560 KiB before color removal and 103,946 KiB after it settled on the same project. These single samples use different actions across launches. They do not measure peak inference allocations or isolate the model's memory cost.
 
 The signed universal APK grew from 43.3 MiB to 58.6 MiB. Both native libraries embed the model. The uncompressed ARM64 library grew from 2,408,344 to 10,007,504 bytes. The x86_64 library grew from 2,715,400 to 11,182,648 bytes. Store download sizes depend on the device and packaging.
+
+## Depth lighting
+
+On January 2, 2027 both release engines rendered the bundled 1024 × 1536 artwork with two lamps on the same Linux x86_64 host. Three alternating runs each took the median of 20 lamp positions after a warm-up render. The table shows the middle run. Other work on the host adds noise, mostly to settled renders.
+
+| Render | Brightness relief | Depth lighting |
+| --- | ---: | ---: |
+| Gesture 307 × 460, scene lamps | 0.9 ms | 7.3 ms |
+| Gesture 307 × 460, layer lamps | 7.5 ms | 10.4 ms |
+| Settled 720 × 1080, scene lamps | 48.6 ms | 84.3 ms |
+| Settled 720 × 1080, layer lamps | 63.4 ms | 74.2 ms |
+
+The first lit render of an image also loads the model and estimates depth. It took 531 to 699 ms in four runs on this host. Peak memory of that process rose from 39 MB to 254 MB. The x86_64 library grew from 17.6 MB to 44.8 MB. Phone latency, memory and store download size remain unmeasured.

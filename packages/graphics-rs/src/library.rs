@@ -109,7 +109,7 @@ fn catalog(dir: &Path) -> Result<(Vec<Value>, usize)> {
 }
 
 fn validate(root: &Path, data: &Value) -> Result<Scene> {
-    if !matches!(data["version"].as_u64(), Some(1..=5)) {
+    if !matches!(data["version"].as_u64(), Some(1..=6)) {
         return Err("Update Inkform to open this project.".into());
     }
     let entries = data["entries"]
@@ -227,7 +227,7 @@ pub(super) fn command(root: &Path, req: &Value) -> Result<Value> {
     let path = dir.join(key);
     let data: Value = serde_json::from_slice(&fs::read(path.join("studio.json"))?)?;
     if action == "delete" {
-        if !matches!(data["version"].as_u64(), Some(1..=5)) {
+        if !matches!(data["version"].as_u64(), Some(1..=6)) {
             return Err("Unsupported project version".into());
         }
         fs::remove_dir_all(path)?;

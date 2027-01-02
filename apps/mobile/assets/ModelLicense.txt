@@ -1,4 +1,4 @@
-Inkform on-device subject and skin segmentation
+Inkform on-device subject, skin and depth models
 
 U²-NetP by Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan,
 Osmar R. Zaiane and Martin Jagersand.
@@ -11,6 +11,14 @@ MediaPipe Selfie Multiclass by Google LLC
 https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass
 Licensed under the Apache License 2.0. Modified for Inkform: converted from
 TFLite to ONNX with weights stored as 8-bit integers.
+
+Depth Anything V2 Small by Lihe Yang, Bingyi Kang, Zilong Huang, Zhen Zhao,
+Xiaogang Xu, Jiashi Feng and Hengshuang Zhao.
+https://github.com/DepthAnything/Depth-Anything-V2
+8-bit ONNX model distributed by the ONNX Community
+https://huggingface.co/onnx-community/depth-anything-v2-small
+Licensed under the Apache License 2.0. Modified for Inkform: integer
+operations read the same 8-bit weights and run in floating point.
 
 RTen by Robert Knight and contributors
 https://github.com/robertknight/rten

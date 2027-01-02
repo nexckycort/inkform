@@ -14,7 +14,7 @@ For a cutout to use in another app, hide the other layers and choose **Export �
 
 ## Implementation
 
-The model runs on demand on the native command worker. The first request loads [U²-NetP](https://github.com/xuebinqin/U-2-Net) using [RTen](https://github.com/robertknight/rten). The Rust library embeds the weights in both platform builds. The model and the three-thread inference pool are reused. No network request, account, token or first-run download is required. Project files store the resulting mask and remain readable by other version 5 editors without the model.
+The model runs on demand on the native command worker. The first request loads [U²-NetP](https://github.com/xuebinqin/U-2-Net) using [RTen](https://github.com/robertknight/rten). The Rust library embeds the weights in both platform builds. The model and the three-thread inference pool are reused. No network request, account, token or first-run download is required. Project files store the resulting mask and remain readable without the model.
 
 The fully convolutional network runs on a 192 × 192 RGB sample. The upstream export declares 320 × 320 and computes resize targets from the input at runtime. Rust composites transparent samples against white, normalizes the input channels and checks the output dimensions and score range. It interpolates the first probability map using spatial and color distances at the original layer resolution. The result intersects the existing mask before saving. Uniform inputs and nearly empty results fail without committing an edit.
 
