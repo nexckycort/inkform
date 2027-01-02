@@ -20,12 +20,22 @@ xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"
 xcrun simctl addmedia "$udid" "$root/apps/mobile/assets/aurora.png"
 
+# Without job control, bash makes background commands ignore the SIGINT that ends the recording.
+set -m
 xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/simulator.mp4" &
 recorder=$!
+set +m
 status=0
 "$RUNNER_TEMP/maestro/bin/maestro" --device "$udid" test --debug-output "$out/debug" --flatten-debug-output \
   "$root/scripts/release/walkthrough.yaml" || status=$?
 sleep 2
 kill -INT "$recorder"
-wait "$recorder" || true
+for _ in {1..30}; do
+  kill -0 "$recorder" 2>/dev/null || break
+  sleep 1
+done
+if kill -9 "$recorder" 2>/dev/null; then
+  echo "::error::The recording did not stop"
+  exit 1
+fi
 exit "$status"
