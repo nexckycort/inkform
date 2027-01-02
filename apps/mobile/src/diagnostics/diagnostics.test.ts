@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { createNexo } from '@nexckycort/nexo'
 import { emailLooksValid, feedbackPayload } from './feedback-form'
 import { createKeyFiles, type DiagnosticFiles } from './key-files'
+import { takeNativeCrash } from './native-crash'
 import { saveChoice, savedChoice } from './report-choice'
 import { reportError, sendErrorsTo } from './report-error'
 import { scrub, scrubBody } from './scrub'
@@ -139,4 +140,49 @@ test('feedback needs a message, and an email only when it is well written', () =
   })
   expect(feedbackPayload({ message: 'Hi', email: 'ana@' })).toBeUndefined()
   expect(emailLooksValid('')).toBe(true)
+})
+
+test('a native crash is taken once and grouped by the frame of the app', () => {
+  const { files, saved } = memoryFiles()
+  expect(takeNativeCrash(files)).toBeUndefined()
+  const frames = [
+    'at libc.so+0x1f0 (memcpy+0x8)',
+    'at libinkform.so+0x24f0',
+    'at libart.so+0x11',
+  ]
+  saved.set(
+    'native-crash.txt',
+    ['SIGSEGV', ' ', '0.1.0 (7)', '1798874567', ...frames, ''].join('\n')
+  )
+  const crash = takeNativeCrash(files)
+  expect(crash?.error).toEqual({
+    name: 'SIGSEGV',
+    message: 'Native crash at libinkform.so+0x24f0',
+    stack: ['SIGSEGV', ...frames].join('\n'),
+  })
+  expect(crash?.details).toEqual({
+    fatal: true,
+    fingerprint: 'native:SIGSEGV:at libinkform.so+0x24f0',
+    tags: { area: 'native', build: '0.1.0 (7)' },
+    extra: { crashedAt: '2027-01-02T07:22:47.000Z' },
+  })
+  expect(takeNativeCrash(files)).toBeUndefined()
+})
+
+test('a panic keeps its place, and a report cut short is still sent', () => {
+  const { files, saved } = memoryFiles()
+  saved.set(
+    'native-crash.txt',
+    'RustPanic\nPanic (src/wrap.rs:12)\n0.1.0 (7)\n\nat libinkform.so+0x1'
+  )
+  const crash = takeNativeCrash(files)
+  expect(crash?.error.message).toBe('Panic (src/wrap.rs:12)')
+  expect(crash?.details.fingerprint).toBe(
+    'native:RustPanic:Panic (src/wrap.rs:12)'
+  )
+  expect(crash?.details.extra).toEqual({})
+  saved.set('native-crash.txt', '')
+  expect(takeNativeCrash(files)).toBeUndefined()
+  saved.set('native-crash.txt', 'SIGABRT')
+  expect(takeNativeCrash({ ...files, remove: () => false })).toBeUndefined()
 })

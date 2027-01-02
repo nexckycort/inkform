@@ -99,4 +99,6 @@ The signed Android release was installed over the offline editor on the API 37 e
 3. Cause a failure and find it in the development environment of Nexo with its area, version, build number and device. Check that it contains no file locations or client details.
 4. Turn off error reports, restart the app and check that the choice remains and that another failure is not sent.
 
-Bun tests run the installed SDK and check the requests, the limit per failure, recovery of pending reports and the saved choice.
+5. End the process with `adb shell kill -SEGV <pid>` on an emulator with root. Open the app again and expect a `SIGSEGV` report with its build and stack. Repeat with error reports off and expect none.
+
+The Rust tests crash child processes and check the saved report, the exit signal and that values formatted by a panic are left out. Bun tests run the installed SDK and check the requests, the limit per failure, recovery of pending reports and the saved choice.

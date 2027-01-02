@@ -172,6 +172,7 @@ dependencies = [
  "flate2",
  "image",
  "jni",
+ "libc",
  "pdf-writer",
  "rten",
  "serde",

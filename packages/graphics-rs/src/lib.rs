@@ -1,6 +1,7 @@
 mod blend;
 mod bridge;
 mod color;
+mod crash;
 mod fit;
 mod lettering;
 mod library;
