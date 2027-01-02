@@ -18,7 +18,7 @@ Bun covers project validation, history, draft subscriptions, offline enlargement
 1. Import a background from the gallery. Add two transparent PNGs through Layers. Check that the original still shows through both cutouts.
 2. Move and resize each layer separately. Toggle visibility and change the stacking order. Check that undo and redo restore the composition.
 3. Move one light, choose a second color and adjust intensity. Confirm that each completed drag adds one history entry. Hold the comparison control to check the original.
-4. In Angle, swap Left and Right and drag the sphere and canvas. Check that highlights and shadows change sides while the artwork stays fixed. Repeat on a single layer, then apply a stencil. Reopen the app and inspect history.
+4. In Light, drag each numbered light over the design from one side to the other, then move Depth from Front to Behind. Check that highlights change sides, the center of the light turns dark and the artwork stays fixed. Zoom in and confirm that the light follows the canvas. Hold the comparison control and confirm that the lights disappear. On white paper, place a light behind the subject and toggle Background. Check that the paper glows and darkens only while it is on, and that a stencil keeps its paper white. Repeat on a single layer, then apply a stencil. Reopen the app and inspect history.
 5. Split by tone. Paint a selection, restore part of it, extract a layer and move it. Verify that pixels outside the selection are preserved.
 6. Export the composition. Confirm the share sheet appears and cancel without sending. Save a local copy to check its dimensions when available.
 7. Check gallery cancellation. Choose Studio → Upscale on a layered 1024 × 1536 design. Cancel and confirm the canvas is unchanged. Repeat and accept. Expect one 2048 × 3072 layer. Undo to recover the editable layers.
@@ -110,3 +110,12 @@ The SDK repository tests the crash recorder. Bun tests run the installed SDK and
 4. In 3D body preview, try each body and skin tone, move the design around the body and share the video. Check for a full turn without banding.
 
 On January 2, 2027 this walkthrough ran in a release build on an Android 13 x86_64 emulator in English, with a partial check in Spanish. The APK requests no Internet permission. Keep on skin took under one second on that host. The 48-frame video took about two seconds. The emulated camera confirmed placement, angle, loss on a repeating pattern and the shared photo. The shared photo previously lost the aspect correction of the camera image. Tilt was checked only with synthetic frames, where C and Kotlin gave identical poses. Physical phones, iOS and low-end timing remain untested.
+
+## Depth lighting
+
+1. Import a portrait and a flash design on white paper. Apply Studio, Split and Neon. Zoom in on hair and fine lines. They must not gain colored edges, and the paper must stay white.
+2. Drag a lamp from left to right. The lit side must follow it without stalls. Repeat on a low-end phone and record the first render separately.
+3. Light a photo of a person, place a design over it and run Keep on skin. The result must match the unlit photo.
+4. Open a project saved by an earlier version with lamps on. Check their direction, then save, reopen and export.
+
+Rust tests cover lamp position, paper, colored edges, depth at the border and detection on a lit photo. The engine suite also passed on an Android 13 x86_64 emulator without AVX2. The app itself, physical phones and iOS remain untested.

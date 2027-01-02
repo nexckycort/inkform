@@ -11,6 +11,7 @@ import {
 export {
   colors,
   defaultLights,
+  lampReach,
   neutralGrade,
   rgb,
   linear,
@@ -50,6 +51,7 @@ export type Scene = {
   height: number
   layers: Layer[]
   lights: Light[]
+  backdrop: boolean
   angle: number[]
   contrast: number
   style: string
@@ -62,7 +64,7 @@ export type Stroke = {
   restore: boolean
 }
 export type Entry = { title: string; scene: Scene }
-export type Studio = { version: 5; entries: Entry[]; index: number }
+export type Studio = { version: 6; entries: Entry[]; index: number }
 export const clamp = (v: number, a: number, b: number) =>
   Math.max(a, Math.min(v, b))
 export const layer = (file: string, name = 'Original'): Layer => ({
@@ -90,10 +92,11 @@ export function scene(image: ImageFile): Scene {
     style: 'original',
     stencil: { ...stencilPresets.Fine },
     lights: defaultLights(),
+    backdrop: true,
   }
 }
 export const initial = (image: ImageFile): Studio => ({
-  version: 5,
+  version: 6,
   index: 0,
   entries: [{ title: 'Original', scene: scene(image) }],
 })
@@ -116,7 +119,7 @@ export function commit(state: Studio, next: Scene, title: string): Studio {
     { title, scene: next },
   ]
   if (entries.length > 60) entries.splice(1, 1)
-  return { version: 5, entries, index: entries.length - 1 }
+  return { version: 6, entries, index: entries.length - 1 }
 }
 export function replace<T>(arr: T[], i: number, delta: Partial<T>) {
   return arr.map((it, j) => (j === i ? { ...it, ...delta } : it))
@@ -155,21 +158,20 @@ export {
   PROJECT_VERSION,
 } from './project-file.ts'
 
-export function aimLight(
+export function moveLight(
   base: Scene,
   target: number,
   index: number,
-  x: number,
-  y: number
+  position: Partial<Pick<Light, 'x' | 'y' | 'z'>>
 ): Scene {
   const selected = base.layers[target]
   const lamps = selected?.lights ?? base.lights
   const lamp = lamps[index]
   if (!lamp || (target !== -1 && !selected?.visible)) return base
-  const radius = Math.max(1, Math.hypot(x, y))
   const lights = replace(lamps, index, {
-    x: x / radius,
-    y: y / radius,
+    x: clamp(position.x ?? lamp.x, -1, 1),
+    y: clamp(position.y ?? lamp.y, -1, 1),
+    z: clamp(position.z ?? lamp.z, -1, 1),
     power: lamp.power || 0.8,
   })
   return selected ? editLayer(base, target, { lights }) : { ...base, lights }

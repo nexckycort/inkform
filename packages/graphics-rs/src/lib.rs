@@ -5,6 +5,7 @@ mod color;
 mod fit;
 mod lettering;
 mod library;
+mod light;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod nexo_panic;
 mod portable;
@@ -171,7 +172,7 @@ fn command(root: &Path, request: &str) -> Result<Value> {
         "import" => return import(root, req["path"].as_str().ok_or("Missing path")?),
         _ => (),
     }
-    let scene: Scene = serde_json::from_value(req["scene"].clone())?;
+    let mut scene: Scene = serde_json::from_value(req["scene"].clone())?;
     let (w, h) = scene.dimensions(4096)?;
     if op == "upscale" {
         use image::imageops::{resize, unsharpen, FilterType};

@@ -42,7 +42,7 @@ fn input(source: &RgbaImage) -> Result<(RgbaImage, Value)> {
     Ok((guide, tensor))
 }
 
-pub(super) fn threads() -> Arc<ThreadPool> {
+pub(crate) fn threads() -> Arc<ThreadPool> {
     static THREADS: OnceLock<Arc<ThreadPool>> = OnceLock::new();
     THREADS
         .get_or_init(|| Arc::new(ThreadPool::with_num_threads(3)))

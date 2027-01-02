@@ -1,5 +1,10 @@
 import * as Schema from 'effect/Schema'
-import { defaultLights, gradeSchema, neutralGrade } from './adjustments.ts'
+import {
+  defaultLights,
+  frontDepth,
+  gradeSchema,
+  neutralGrade,
+} from './adjustments.ts'
 import type { Studio } from './index.ts'
 import { letteringSchema } from './lettering.ts'
 import { libraryDecoder } from './library.ts'
@@ -17,6 +22,7 @@ const dimension = Schema.Int.check(
 const light = Schema.Struct({
   x: coordinate,
   y: coordinate,
+  z: Schema.optionalKey(coordinate),
   power: unit,
   color: Schema.Tuple([unit, unit, unit]),
 })
@@ -52,6 +58,7 @@ const scene = Schema.Struct({
   height: dimension,
   layers: Schema.Array(layer).check(Schema.isBetweenLength(1, 12)),
   lights,
+  backdrop: Schema.optionalKey(Schema.Boolean),
   angle: Schema.Tuple([coordinate, coordinate]),
   contrast: coordinate,
   style: Schema.Literals([
@@ -82,14 +89,26 @@ const scene = Schema.Struct({
     })
   ),
 })
-export const PROJECT_VERSION = 5
+export const PROJECT_VERSION = 6
 const studio = Schema.Struct({
-  version: Schema.Literals([1, 2, 3, 4, PROJECT_VERSION]),
+  version: Schema.Literals([1, 2, 3, 4, 5, PROJECT_VERSION]),
   index: Schema.Int,
   entries: Schema.Array(Schema.Struct({ title: Schema.String, scene })).check(
     Schema.isBetweenLength(1, 60)
   ),
 })
+function placeLight(
+  lamp: (typeof scene.Type)['lights'][number],
+  version: number
+) {
+  if (version >= 6 && lamp.z === undefined)
+    throw new Error('Missing light depth')
+  return {
+    ...lamp,
+    z: lamp.z ?? frontDepth(lamp.x, lamp.y),
+    color: [...lamp.color],
+  }
+}
 const decode = Schema.decodeUnknownSync(studio)
 export function decodeStudio(value: unknown): Studio {
   if (
@@ -108,11 +127,14 @@ export function decodeStudio(value: unknown): Studio {
     entries: project.entries.map((entry) => {
       if (project.version >= 3 && !entry.scene.stencil)
         throw new Error('Missing stencil settings')
+      if (project.version >= 6 && entry.scene.backdrop === undefined)
+        throw new Error('Missing backdrop')
       return {
         title: entry.title,
         scene: {
           ...entry.scene,
           angle: [...entry.scene.angle],
+          backdrop: entry.scene.backdrop ?? true,
           stencil: { ...(entry.scene.stencil ?? stencilPresets.Fine) },
           layers: entry.scene.layers.map((item) => {
             if (
@@ -143,13 +165,10 @@ export function decodeStudio(value: unknown): Studio {
               ...item,
               ...placement,
               grade: item.grade,
-              lights: item.lights.map((l) => ({ ...l, color: [...l.color] })),
+              lights: item.lights.map((l) => placeLight(l, project.version)),
             }
           }),
-          lights: entry.scene.lights.map((it) => ({
-            ...it,
-            color: [...it.color],
-          })),
+          lights: entry.scene.lights.map((l) => placeLight(l, project.version)),
         },
       }
     }),

@@ -69,7 +69,7 @@ pub(super) fn document(root: &Path, source: &Value, out: &mut impl Write) -> Res
     if layers.is_empty() {
         return Err("Add a non-reference layer before exporting.".into());
     }
-    let merged: Scene = serde_json::from_value(scene.clone())?;
+    let mut merged: Scene = serde_json::from_value(scene.clone())?;
     let (width, height) = merged.dimensions(4096)?;
     let layers = scene["layers"].take();
     let layers = layers.as_array().ok_or("Missing layers")?;
@@ -97,7 +97,7 @@ pub(super) fn document(root: &Path, source: &Value, out: &mut impl Write) -> Res
         single["opacity"] = json!(1.);
         single["visible"] = json!(true);
         scene["layers"] = Value::Array(vec![single]);
-        let raster: Scene = serde_json::from_value(scene.clone())?;
+        let mut raster: Scene = serde_json::from_value(scene.clone())?;
         let pixels = raster.transparent(root, width, height, false)?;
         for channel in [3, 0, 1, 2] {
             out.write_all(&[0; 2])?;

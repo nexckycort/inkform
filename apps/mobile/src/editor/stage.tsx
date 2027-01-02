@@ -34,6 +34,7 @@ import { Text, Pressable } from '../locale'
 import { BrushPreview } from './brush-preview'
 import type { BrushState } from './brush-tools'
 import { type Draft, useDraft } from './draft'
+import type { Frame } from './lamp-handles'
 
 type Props = BrushState & {
   scene: Scene
@@ -44,6 +45,7 @@ type Props = BrushState & {
   setStrokes: (list: Stroke[]) => void
   move: (dx: number, dy: number) => void
   finish: () => void
+  renderOverlay?: (frame: Frame) => React.ReactNode
 }
 const DotGrid = React.memo(() => (
   <Svg
@@ -79,6 +81,7 @@ export default function Stage({
   setStrokes,
   move,
   finish,
+  renderOverlay,
 }: Props) {
   const [area, layout] = useState({ width: 0, height: 0 })
   const [compare, show] = useState(false)
@@ -279,11 +282,6 @@ export default function Stage({
         g.layer = true
         move(dx / (w * zoom), dy / (h * zoom))
       }
-    } else if (tool === 'angle') {
-      if (!start) {
-        g.layer = true
-        move(dx / w, dy / h)
-      }
     } else if (zoom > 1) changeZoom(zoom, g.x + dx, g.y + dy)
   }
   function end(event: GestureResponderEvent) {
@@ -352,6 +350,15 @@ export default function Stage({
           stroke.current = null
         }}
       />
+      {!compare &&
+        w > 0 &&
+        renderOverlay?.({
+          x: area.width / 2 + x,
+          y: area.height / 2 + y,
+          width: w * zoom,
+          height: h * zoom,
+          area,
+        })}
       {tool === 'brush' && !compare && (
         <Animated.View
           pointerEvents='none'

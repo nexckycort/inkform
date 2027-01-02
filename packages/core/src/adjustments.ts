@@ -1,6 +1,18 @@
 import * as Schema from 'effect/Schema'
 
-export type Light = { x: number; y: number; power: number; color: number[] }
+/** Depth runs from behind the subject at -1 to in front of it at 1. */
+export type Light = {
+  x: number
+  y: number
+  z: number
+  power: number
+  color: number[]
+}
+/** Canvas fraction from the center to a lamp at 1. Keep in sync with light.rs. */
+export const lampReach = 0.75
+/** Depth of a lamp saved before version 6, when lamps moved over a sphere. */
+export const frontDepth = (x: number, y: number) =>
+  Math.sqrt(Math.max(0, 1 - x * x - y * y))
 export const colors = [
   '#ffffff',
   '#ffb253',
@@ -12,8 +24,20 @@ export const colors = [
 export const rgb = (hex: string) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 export const defaultLights = (): Light[] => [
-  { x: -0.56, y: -0.52, power: 0, color: rgb(colors[0]) },
-  { x: 0.7, y: 0.36, power: 0, color: rgb(colors[5]) },
+  {
+    x: -0.56,
+    y: -0.52,
+    z: frontDepth(-0.56, -0.52),
+    power: 0,
+    color: rgb(colors[0]),
+  },
+  {
+    x: 0.7,
+    y: 0.36,
+    z: frontDepth(0.7, 0.36),
+    power: 0,
+    color: rgb(colors[5]),
+  },
 ]
 
 const control = Schema.Number.check(

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
   commit,
-  aimLight,
+  moveLight,
   decodeStudio,
   editLayer,
   neutralGrade,
@@ -43,7 +43,7 @@ test('branching from original drops redo and bounded history keeps original', ()
 test('project schema accepts saved projects and rejects corrupt or newer versions', () => {
   const current = sample()
   expect(decodeStudio(JSON.parse(JSON.stringify(current)))).toEqual(current)
-  expect(() => decodeStudio({ ...current, version: 6 })).toThrow('Update')
+  expect(() => decodeStudio({ ...current, version: 7 })).toThrow('Update')
   expect(() => decodeStudio({ ...current, index: 87 })).toThrow()
   expect(() => decodeStudio({})).toThrow()
 })
@@ -98,13 +98,19 @@ test('layer adjustments survive saving and undo without affecting siblings', () 
   }
 })
 
-test('aiming a light preserves framing, the other lamp and all other targets', () => {
+test('moving a light preserves framing, the other lamp and all other targets', () => {
   const base = sample().entries[0]!.scene
-  const next = aimLight(base, 0, 1, 3, 4)
-  expect(next.layers[0]!.lights[1]).toMatchObject({
-    x: 0.6,
-    y: 0.8,
+  const next = moveLight(base, 0, 1, { x: 3, y: 0.9 })
+  const lamp = next.layers[0]!.lights[1]!
+  expect(lamp).toMatchObject({
+    x: 1,
+    y: 0.9,
+    z: base.layers[0]!.lights[1]!.z,
     power: 0.8,
+  })
+  expect(moveLight(next, 0, 1, { z: -2 }).layers[0]!.lights[1]).toEqual({
+    ...lamp,
+    z: -1,
   })
   expect(next.layers[0]!.lights[0]).toBe(base.layers[0]!.lights[0])
   expect(next.lights).toBe(base.lights)
@@ -112,11 +118,11 @@ test('aiming a light preserves framing, the other lamp and all other targets', (
   expect({ ...next.layers[0], lights: base.layers[0]!.lights }).toEqual(
     base.layers[0]!
   )
-  const global = aimLight(next, -1, 0, -1, 0)
+  const global = moveLight(next, -1, 0, { x: -1 })
   expect(global.layers).toBe(next.layers)
   expect(global.lights[0]!.x).toBe(-1)
   expect(
-    aimLight(editLayer(base, 0, { visible: false }), 0, 0, 1, 0).layers[0]!
+    moveLight(editLayer(base, 0, { visible: false }), 0, 0, { x: 1 }).layers[0]!
       .lights
   ).toBe(base.layers[0]!.lights)
 })
@@ -212,7 +218,7 @@ test('v3 placement migrates flat and wrap changes stay local to the layer and hi
 test('v4 history migrates without inventing masks, and v5 preserves mask references', () => {
   const legacy = { ...sample(), version: 4 }
   const migrated = decodeStudio(legacy)
-  expect(migrated.version).toBe(5)
+  expect(migrated.version).toBe(6)
   expect(migrated.entries).toEqual(legacy.entries)
   const base = migrated.entries[1]!.scene
   const next = commit(migrated, editLayer(base, 0, { mask: '302.png' }), 'Mask')
@@ -225,6 +231,33 @@ test('v4 history migrates without inventing masks, and v5 preserves mask referen
   expect(() =>
     decodeStudio(commit(next, { ...base, width: 4097 }, 'Oversize'))
   ).toThrow()
+})
+
+test('version 5 lamps keep their direction in front of the subject after migration', () => {
+  const project = JSON.parse(JSON.stringify(sample()))
+  const scene = project.entries[1].scene
+  scene.layers[0].skinMask = '7.png'
+  scene.lights[0] = { ...scene.lights[0], x: -0.6, y: 0 }
+  for (const entry of project.entries)
+    for (const target of [entry.scene, ...entry.scene.layers])
+      for (const light of target.lights) delete light.z
+  expect(() => decodeStudio(project)).toThrow('Missing light depth')
+  for (const entry of project.entries) delete entry.scene.backdrop
+  const migrated = decodeStudio({ ...project, version: 5 })
+  const next = migrated.entries[1]!.scene
+  expect(migrated.version).toBe(6)
+  expect(next.lights[0]).toMatchObject({ x: -0.6, y: 0, z: 0.8 })
+  expect(next.backdrop).toBe(true)
+  expect(() =>
+    decodeStudio({
+      ...migrated,
+      entries: [{ title: 'Old', scene: { ...next, backdrop: undefined } }],
+      index: 0,
+    })
+  ).toThrow()
+  expect(next.layers[0]!.skinMask).toBe('7.png')
+  expect(next.layers[0]!.lights).toEqual(defaultLights())
+  expect(decodeStudio(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated)
 })
 
 test('editable lettering persists with the rasterized source in saved designs', () => {
