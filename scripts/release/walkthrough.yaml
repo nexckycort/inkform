@@ -28,6 +28,10 @@ appId: cc.evuo.inkform
 - tapOn: Backlight lighting
 - waitForAnimationToEnd:
     timeout: 8000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 - tapOn: Split lighting
 - waitForAnimationToEnd:
     timeout: 8000
@@ -41,6 +45,10 @@ appId: cc.evuo.inkform
 - tapOn: Lilac
 - waitForAnimationToEnd:
     timeout: 6000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 
 - tapOn:
     id: tool-color
@@ -64,15 +72,27 @@ appId: cc.evuo.inkform
     timeout: 60000
 - waitForAnimationToEnd:
     timeout: 6000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 
 - tapOn:
     id: tool-style
 - tapOn: Stencil
 - waitForAnimationToEnd:
     timeout: 8000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 - tapOn: Bold
 - waitForAnimationToEnd:
     timeout: 8000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 - tapOn: Original
 - waitForAnimationToEnd:
     timeout: 6000
@@ -95,6 +115,10 @@ appId: cc.evuo.inkform
     duration: 1500
 - waitForAnimationToEnd:
     timeout: 4000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 - tapOn: Close
 
 - tapOn: Export
