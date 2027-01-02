@@ -51,16 +51,58 @@ export function moveGroup(
 export function separate(
   scene: Scene,
   index: number,
-  masks: { foreground: string; background: string }
+  files: { foreground: string; background?: string; filled?: string }
 ) {
   const layer = scene.layers[index]
   if (!layer || scene.layers.length >= 12 || layer.locked) return scene
+  const background = files.filled
+    ? { ...withoutLettering(layer), file: files.filled }
+    : { ...layer, mask: files.background! }
   const layers = scene.layers.slice()
   layers.splice(
     index,
     1,
-    { ...layer, name: 'Background', mask: masks.background },
-    { ...layer, name: 'Subject', mask: masks.foreground }
+    { ...background, name: 'Background' },
+    { ...layer, name: 'Subject', mask: files.foreground }
   )
   return { ...scene, layers }
+}
+export function separateElements(
+  scene: Scene,
+  index: number,
+  masks: readonly string[]
+) {
+  const layer = scene.layers[index]
+  if (!layer || layer.locked || scene.layers.length + masks.length > 13)
+    return scene
+  const layers = scene.layers.slice()
+  layers.splice(
+    index,
+    1,
+    ...masks.map((mask, i) => ({ ...layer, mask, name: 'Element ' + (i + 1) }))
+  )
+  return { ...scene, layers }
+}
+function withoutLettering(layer: Layer): Layer {
+  const { lettering: _, ...rest } = layer
+  return rest
+}
+/** Painted pixels no longer match the text, so the layer stops being editable lettering. */
+export function replaceSource(scene: Scene, index: number, file: string) {
+  return {
+    ...scene,
+    layers: scene.layers.map((l, i) =>
+      i === index ? { ...withoutLettering(l), file } : l
+    ),
+  }
+}
+export function setSkinMask(scene: Scene, index: number, file?: string) {
+  return {
+    ...scene,
+    layers: scene.layers.map((l, i) => {
+      if (i !== index) return l
+      const { skinMask: _, ...layer } = l
+      return file ? { ...layer, skinMask: file } : layer
+    }),
+  }
 }

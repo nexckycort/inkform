@@ -1,5 +1,14 @@
 import { expect, test } from 'bun:test'
-import { bodies, coordinates, project, shades, surface } from './body-mesh'
+import {
+  bodies,
+  coordinates,
+  girth,
+  project,
+  shades,
+  skin,
+  surface,
+  tones,
+} from './body-mesh'
 
 const view = { width: 320, height: 480 }
 const ramp = shades(0.3)
@@ -53,4 +62,23 @@ test('narrow placement leaves skin outside the design and aligns the center', ()
     x: 160,
     y: 240,
   })
+})
+
+test('moving a design around the body keeps its seam on the far side', () => {
+  for (const body of bodies) {
+    const points = surface(body, 90)
+    const front = points.find((p) => p.u === 0)!
+    expect(front.nx / Math.hypot(front.nx, front.nz)).toBeGreaterThan(0.9)
+    const { indices } = project(points, view, -90, ramp)
+    expect(indices.every((i) => Math.abs(points[i].u) < 0.3)).toBe(true)
+  }
+})
+
+test('skin tones darken steadily and bodies keep plausible proportions', () => {
+  const light = tones.map((tone) => skin(tone).reduce((a, b) => a + b))
+  expect(light).toEqual(light.toSorted((a, b) => b - a))
+  expect(skin(2)).toEqual(skin(1))
+  expect(girth('Torso')).toBeGreaterThan(girth('Thigh'))
+  expect(girth('Thigh')).toBeGreaterThan(girth('Calf'))
+  expect(girth('Arm')).toBeCloseTo(0.54, 1)
 })

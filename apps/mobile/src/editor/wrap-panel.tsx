@@ -1,4 +1,4 @@
-import { editLayer, wrapProfiles, type Wrap } from '@inkform/core'
+import { editLayer, setSkinMask, wrapProfiles, type Wrap } from '@inkform/core'
 import Camera from 'lucide-react-native/icons/camera'
 import ScanLine from 'lucide-react-native/icons/scan-line'
 import { useState, useSyncExternalStore } from 'react'
@@ -60,6 +60,7 @@ type Props = Edits &
     fit: () => void
     tryPhoto: () => void
     live: () => void
+    findSkin: () => void
   }
 export function WrapPanel({
   base,
@@ -72,6 +73,7 @@ export function WrapPanel({
   fit,
   tryPhoto,
   live,
+  findSkin,
 }: Props) {
   const [tab, choose] = useState<(typeof tabs)[number]>('Shape')
   const current = base.layers[selected]!
@@ -175,10 +177,28 @@ export function WrapPanel({
             ones. This is a visual estimate.
           </Text>
         ) : (
-          <Text style={s.small}>
-            The mask follows nearby skin tones. Lower it if the design
-            disappears.
-          </Text>
+          <>
+            <View style={s.row}>
+              <Button
+                variant='primary'
+                style={s.fill}
+                icon={ScanLine}
+                label={layer.skinMask ? 'Find skin again' : 'Keep on skin'}
+                onPress={findSkin}
+              />
+              <Button
+                label='Clear'
+                disabled={!layer.skinMask}
+                onPress={() =>
+                  apply(setSkinMask(base, selected), 'Clear skin mask')
+                }
+              />
+            </View>
+            <Text style={s.small}>
+              Hides ink over clothes, hair and background. Run it again if the
+              photo moves.
+            </Text>
+          </>
         )}
         {controls[tab].map(([key, label, min]) => {
           const change = (value: number) =>

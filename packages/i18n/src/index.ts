@@ -4,6 +4,7 @@ import { errors } from './errors.ts'
 import { output } from './export.ts'
 import { lettering } from './lettering.ts'
 import { library } from './library.ts'
+import { localAI } from './local-ai.ts'
 import { timelapse } from './timelapse.ts'
 import { tools } from './tools.ts'
 export const spanish = {
@@ -15,6 +16,8 @@ export const spanish = {
   ...output,
   ...errors,
   ...library,
+  ...localAI,
+  Element: 'Elemento',
 }
 
 export const languageNames = { en: 'English', es: 'Español' }
@@ -57,7 +60,7 @@ const generatedNames = new Set([
 export function layerName(locale: Locale, name: string) {
   if (locale === 'en') return name
   if (generatedNames.has(name)) return known(name) ?? name
-  const match = /^(Image|Copy) (\d+)$/.exec(name)
+  const match = /^(Image|Copy|Element) (\d+)$/.exec(name)
   if (match) return known(match[1]!) + ' ' + match[2]
   return name
 }

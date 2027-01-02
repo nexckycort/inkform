@@ -1,7 +1,7 @@
 import { engineDecoders, type Scene } from '@inkform/core'
 import { NativeModules, requireNativeComponent, ViewProps } from 'react-native'
 import { launchImageLibrary } from 'react-native-image-picker'
-import { videoPlan } from './timelapse'
+import type { turntablePlan, videoPlan } from './timelapse'
 export const InkCanvas = requireNativeComponent<
   ViewProps & { frameData: string }
 >('InkCanvas')
@@ -38,9 +38,11 @@ export async function exportPNG(scene: Scene) {
   return 'file://' + path
 }
 
-export async function exportVideo(frames: readonly Scene[]) {
+export async function exportVideo(
+  plan: ReturnType<typeof videoPlan> | ReturnType<typeof turntablePlan>
+) {
   const path: unknown = await NativeModules.InkEngine.exportVideo(
-    JSON.stringify(videoPlan(frames))
+    JSON.stringify(plan)
   )
   return engineDecoders.timelapse({ path })
 }

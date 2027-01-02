@@ -71,6 +71,7 @@ test('layer display and accessibility preserve custom names and legacy labels', 
   )
   expect(layerName('es', 'History')).toBe('History')
   expect(layerName('es', 'Copy 3')).toBe(spanish.Copy + ' 3')
+  expect(layerName('es', 'Element 2')).toBe('Elemento 2')
   expect(layerName('en', 'Image 3')).toBe('Image 3')
   expect(translate('es', 'Layer 2, ' + model)).toBe(
     spanish.Layer + ' 2, ' + model

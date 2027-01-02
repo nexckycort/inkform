@@ -32,6 +32,7 @@ const layer = Schema.Struct({
   ),
   blend: Schema.optionalKey(Schema.Literals(modes)),
   mask: Schema.optionalKey(asset),
+  skinMask: Schema.optionalKey(asset),
   wrap: Schema.optionalKey(wrap),
   file: asset,
   name: Schema.String,
@@ -178,7 +179,20 @@ export const engineDecoders = {
   brushPresets: Schema.decodeUnknownSync(Schema.Array(Schema.String)),
   timelapse: Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String })),
   isolate: Schema.decodeUnknownSync(
-    Schema.Struct({ foreground: asset, background: asset })
+    Schema.Struct({
+      foreground: asset,
+      background: Schema.optionalKey(asset),
+      filled: Schema.optionalKey(asset),
+    })
+  ),
+  elements: Schema.decodeUnknownSync(
+    Schema.Array(asset).check(Schema.isBetweenLength(2, 8))
+  ),
+  skinMask: Schema.decodeUnknownSync(Schema.Struct({ file: asset })),
+  turntable: Schema.decodeUnknownSync(
+    Schema.Struct({
+      file: Schema.String.check(Schema.isPattern(/^turntable-[0-9]+\.png$/)),
+    })
   ),
   pack: Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String })),
   inspect: Schema.decodeUnknownSync(Schema.Unknown),
