@@ -1,7 +1,7 @@
 import { createNexo } from '@nexckycort/nexo'
+import { reportNativeCrash } from '@nexckycort/nexo/react-native'
 import { NativeModules, Platform } from 'react-native'
 import { createKeyFiles, type DiagnosticFiles } from './key-files'
-import { takeNativeCrash } from './native-crash'
 import { saveChoice, savedChoice } from './report-choice'
 import { sendErrorsTo } from './report-error'
 import { scrubBody } from './scrub'
@@ -40,8 +40,7 @@ export const nexo = createNexo({
 
 sendErrorsTo((error, area) => nexo.captureException(error, { tags: { area } }))
 
-const crash = takeNativeCrash(native)
-if (crash) nexo.captureException(crash.error, crash.details)
+reportNativeCrash(nexo)
 
 export function setErrorReports(enabled: boolean) {
   if (!enabled) nexo.setErrorReporting(false)

@@ -16,7 +16,7 @@
     "@inkform/core": "workspace:*",
     "@inkform/i18n": "workspace:*",
     "@inkform/theme": "workspace:*",
-    "@nexckycort/nexo": "^0.1.1",
+    "@nexckycort/nexo": "^0.2.0",
     "@react-native-community/slider": "^5.2.3",
     "@shopify/react-native-skia": "2.14.0",
     "lucide-react-native": "1.90.0",

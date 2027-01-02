@@ -21,7 +21,6 @@ internal object Engine {
     fun root(context: Context) = File(context.filesDir, "studio")
     external fun command(dir: String, request: String): String
     external fun draw(dir: String, request: String, pixels: ByteBuffer): Boolean
-    external fun watchCrashes(path: String, build: String): Boolean
 }
 
 internal class InkEngine(private val context: ReactApplicationContext) :

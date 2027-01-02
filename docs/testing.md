@@ -101,4 +101,4 @@ The signed Android release was installed over the offline editor on the API 37 e
 
 5. End the process with `adb shell kill -SEGV <pid>` on an emulator with root. Open the app again and expect a `SIGSEGV` report with its build and stack. Repeat with error reports off and expect none.
 
-The Rust tests crash child processes and check the saved report, the exit signal and that values formatted by a panic are left out. Bun tests run the installed SDK and check the requests, the limit per failure, recovery of pending reports and the saved choice.
+The SDK repository tests the crash recorder. Bun tests run the installed SDK and check the requests, the limit per failure, recovery of pending reports and the saved choice.

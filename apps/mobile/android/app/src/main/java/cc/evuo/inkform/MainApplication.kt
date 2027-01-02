@@ -21,7 +21,6 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
-    watchCrashes(this)
     loadReactNative(this)
   }
 }

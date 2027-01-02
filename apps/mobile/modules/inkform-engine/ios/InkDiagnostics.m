@@ -1,8 +1,4 @@
-#import <React/RCTAssert.h>
 #import <React/RCTBridgeModule.h>
-
-extern bool ink_watch_crashes(const char *, const char *);
-extern void ink_record_crash(const char *, const char *, const uintptr_t *, size_t);
 
 static NSURL *DiagnosticFile(NSString *name) {
   NSRange valid = [name rangeOfString:@"^[A-Za-z0-9%_-][A-Za-z0-9%_.-]{0,199}$" options:NSRegularExpressionSearch];
@@ -15,36 +11,6 @@ static NSURL *DiagnosticFile(NSString *name) {
   // Pending reports belong to this installation, so they stay out of device backups.
   [directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
   return [directory URLByAppendingPathComponent:name isDirectory:NO];
-}
-
-static NSUncaughtExceptionHandler *nextExceptionHandler;
-
-// Rust covers signals, including the abort that follows an exception. Describing it first keeps its cause.
-static void SaveException(NSException *exception) {
-  enum { limit = 48 };
-  uintptr_t callers[limit];
-  size_t count = 0;
-  for (NSNumber *address in exception.callStackReturnAddresses) {
-    if (count == limit) break;
-    callers[count++] = address.unsignedIntegerValue;
-  }
-  // JavaScript reports its own fatal errors before React Native raises them again.
-  BOOL reported = [exception.name hasPrefix:RCTFatalExceptionName];
-  ink_record_crash(reported ? NULL : exception.name.UTF8String, (exception.reason ?: @"").UTF8String, callers, count);
-  if (nextExceptionHandler) nextExceptionHandler(exception);
-}
-
-// Runs before main, so it also covers failures while the app starts.
-__attribute__((constructor)) static void WatchCrashes(void) {
-  @autoreleasepool {
-    NSURL *file = DiagnosticFile(@"native-crash.txt");
-    if (!file) return;
-    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
-    NSString *build = [NSString stringWithFormat:@"%@ (%@)", info[@"CFBundleShortVersionString"], info[@"CFBundleVersion"]];
-    if (!ink_watch_crashes(file.fileSystemRepresentation, build.UTF8String)) return;
-    nextExceptionHandler = NSGetUncaughtExceptionHandler();
-    NSSetUncaughtExceptionHandler(SaveException);
-  }
 }
 
 // Synchronous on purpose: a fatal JavaScript error ends the process as soon as its handler returns.
