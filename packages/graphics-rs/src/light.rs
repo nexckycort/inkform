@@ -1,18 +1,14 @@
 mod depth;
+mod shade;
 pub(crate) use depth::Surface;
-use image::{Rgba, RgbaImage};
+use image::RgbaImage;
 use serde::Deserialize;
-use std::sync::OnceLock;
+pub(crate) use shade::Shade;
 
 const RELIEF: f32 = 0.42;
 const FORM: f32 = 1.5;
-const FALLOFF: f32 = 0.16;
 // Keep in sync with lampReach in packages/core.
 const REACH: f32 = 0.75;
-const RIM: f32 = 520.;
-const GLOW: f32 = 2.4;
-const GLOW_SPREAD: f32 = 0.055;
-const STEPS: usize = 20;
 const PAPER_EDGE: f32 = 512.;
 
 #[derive(Deserialize, Clone, PartialEq)]
@@ -126,160 +122,6 @@ impl Relief {
             slope,
         }
     }
-}
-
-/// Smooth light multipliers computed from depth, so artwork lines cannot create false edges.
-pub(crate) struct Shade<'a> {
-    width: u32,
-    height: u32,
-    gain: Vec<[f32; 3]>,
-    wall: Option<Vec<[f32; 3]>>,
-    paper: Option<&'a Paper>,
-}
-
-impl<'a> Shade<'a> {
-    pub fn new(
-        relief: &Relief,
-        lights: &[Light],
-        paper: Option<&'a Paper>,
-        backdrop: bool,
-    ) -> Option<Self> {
-        let lights: Vec<_> = lights.iter().take(2).filter(|l| l.on()).collect();
-        let key = lights.iter().map(|l| l.power).reduce(f32::max)?;
-        let (w, h) = (relief.width as usize, relief.height as usize);
-        let edge = w.max(h) as f32;
-        let form = &relief.form;
-        let total: f32 = lights.iter().map(|l| l.power).sum();
-        // Front light fills shadows. Beside or behind the subject they fall close to black.
-        let drama = lights
-            .iter()
-            .map(|l| l.power * (1. - l.depth()).clamp(0., 2.))
-            .sum::<f32>()
-            / total;
-        let ambient = 1. - (1. - 0.14 * (-1.1 * drama).exp()) * key.min(1.);
-        let mut gain = vec![[ambient; 3]; w * h];
-        let mut wall = (backdrop && paper.is_some()).then(|| gain.clone());
-        for light in lights {
-            let position = light.position(w as f32 / edge, h as f32 / edge);
-            let center = [
-                position[0] - 0.5 * w as f32 / edge,
-                position[1] - 0.5 * h as f32 / edge,
-                position[2] - 0.5 * RELIEF,
-            ];
-            let reach = 1. + center.iter().map(|v| v * v).sum::<f32>() / FALLOFF;
-            let behind = (-light.depth()).max(0.);
-            let strength = light.power * 1.5 * reach.powf(0.85) * (1. - 0.5 * behind);
-            let rim = light.power * RIM * behind;
-            let tint = light.color.map(|c| c * c);
-            let pure = 1. - tint.iter().copied().fold(1., f32::min);
-            let paint = light.power * (1. - 0.55 * pure);
-            let mut shadow = shadows(&relief.solid, w, h, position);
-            blur(&mut shadow, w, h, (edge / 100.).round() as usize);
-            for (i, out) in gain.iter_mut().enumerate() {
-                let [gx, gy] = relief.slope[i];
-                let ray = [
-                    position[0] - ((i % w) as f32 + 0.5) / edge,
-                    position[1] - ((i / w) as f32 + 0.5) / edge,
-                    position[2] - form[i] * RELIEF,
-                ];
-                let distance = ray.iter().map(|v| v * v).sum::<f32>();
-                let facing = (ray[2] - gx * ray[0] - gy * ray[1])
-                    / ((1. + gx * gx + gy * gy) * distance.max(1e-6)).sqrt();
-                let wrapped = ((facing + 0.12) / 1.12).max(0.);
-                let amount = strength * wrapped * shadow[i] / (1. + distance / FALLOFF)
-                    + rim * relief.rise[i] * relief.rise[i]
-                        / (1. + (distance - ray[2] * ray[2]) / FALLOFF);
-                for (out, tint) in out.iter_mut().zip(tint) {
-                    *out += amount * tint;
-                }
-                if let Some(wall) = &mut wall {
-                    let across = ray[0] * ray[0] + ray[1] * ray[1];
-                    let distance = across + position[2] * position[2];
-                    let facing = position[2] / distance.sqrt();
-                    let open = shadow[i] + (1. - shadow[i]) * behind;
-                    let front =
-                        strength * 1.3 * (1. - 0.55 * pure) * facing / (1. + distance / FALLOFF);
-                    let glow = paint * GLOW / (1. + across / GLOW_SPREAD).powi(2);
-                    let amount = open * (front + (glow - front) * behind);
-                    for (out, tint) in wall[i].iter_mut().zip(tint) {
-                        *out += amount * tint;
-                    }
-                }
-            }
-        }
-        Some(Self {
-            width: relief.width,
-            height: relief.height,
-            gain,
-            wall,
-            paper,
-        })
-    }
-
-    #[inline]
-    pub fn apply(&self, u: f32, v: f32, p: &mut Rgba<u8>) {
-        let gain = depth::sample(self.width, self.height, u, v, |i| self.gain[i]);
-        let white = p[0].min(p[1]).min(p[2]) as f32;
-        let (keep, wall) = match (self.paper, &self.wall) {
-            (Some(paper), Some(wall)) => {
-                let [cover, near, _] = paper.at(u, v);
-                let pale = ((white - 120.) / 110.).clamp(0., 1.);
-                (
-                    cover.max(near * pale),
-                    depth::sample(self.width, self.height, u, v, |i| wall[i]),
-                )
-            }
-            (Some(paper), None) if white > 200. => {
-                (((white - 200.) / 46.).min(1.) * paper.at(u, v)[0], [1.; 3])
-            }
-            _ => (0., [1.; 3]),
-        };
-        let (linear, encoded) = curves();
-        for ((c, gain), wall) in p.0.iter_mut().zip(gain).zip(wall) {
-            let gain = gain + (wall - gain) * keep;
-            let value = linear[*c as usize];
-            let lit = if gain > 1. {
-                value * gain / (1. + value * (gain - 1.))
-            } else {
-                value * gain
-            };
-            *c = encoded[(lit * 4095. + 0.5) as usize];
-        }
-    }
-}
-
-/// Marches from each point toward the light and softens shadows with distance.
-fn shadows(form: &[f32], w: usize, h: usize, position: [f32; 3]) -> Vec<f32> {
-    let edge = w.max(h) as f32;
-    let (sw, sh) = (w.div_ceil(2), h.div_ceil(2));
-    let mut small = Vec::with_capacity(sw * sh);
-    for y in 0..sh {
-        for x in 0..sw {
-            let (px, py) = ((x * 2) as f32 + 0.5, (y * 2) as f32 + 0.5);
-            let start = form[y * 2 * w + x * 2] * RELIEF;
-            let ray = [position[0] * edge - px, position[1] * edge - py];
-            let mut open = 1f32;
-            for step in 1..=STEPS {
-                let t = (step as f32 / STEPS as f32).powf(1.5);
-                let (qx, qy) = (px + ray[0] * t, py + ray[1] * t);
-                if qx < 0. || qy < 0. || qx >= w as f32 || qy >= h as f32 {
-                    break;
-                }
-                let height = start + (position[2] - start) * t;
-                let blocker = form[qy as usize * w + qx as usize] * RELIEF;
-                let softness = 0.035 + 0.16 * t;
-                open = open.min(1. - (blocker - height - 0.012) / softness);
-            }
-            small.push(open.clamp(0., 1.));
-        }
-    }
-    let mut full = Vec::with_capacity(w * h);
-    for y in 0..h {
-        for x in 0..w {
-            full.push(small[y / 2 * sw + x / 2]);
-        }
-    }
-    full
 }
 
 fn blur(values: &mut [f32], w: usize, h: usize, radius: usize) {
@@ -433,16 +275,4 @@ impl Paper {
     fn at(&self, u: f32, v: f32) -> [f32; 3] {
         depth::sample(self.width, self.height, u, v, |i| self.cells[i])
     }
-}
-
-fn curves() -> &'static ([f32; 256], Vec<u8>) {
-    static CURVES: OnceLock<([f32; 256], Vec<u8>)> = OnceLock::new();
-    CURVES.get_or_init(|| {
-        (
-            std::array::from_fn(|i| (i as f32 / 255.).powf(2.2)),
-            (0..4096)
-                .map(|i| ((i as f32 / 4095.).powf(1. / 2.2) * 255. + 0.5) as u8)
-                .collect(),
-        )
-    })
 }

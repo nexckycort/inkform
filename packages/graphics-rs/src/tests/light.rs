@@ -173,3 +173,53 @@ fn paper_receives_light_and_shadow_unless_it_must_stay_blank() -> Result<()> {
     assert!(brightness(&stencil, corner) > 250.);
     Ok(())
 }
+
+#[test]
+fn rows_get_the_same_light_as_single_pixels() -> Result<()> {
+    let root = Path::new("../../apps/mobile/assets");
+    let surface = Surface::load(&root.join("aurora.png"))?;
+    let image = flash(json!([]), true)?.render(root, 200, 300, true)?;
+    let lights = [
+        lamp(-0.8, -0.1, 0.1, [0.2, 0.9, 0.8]),
+        lamp(0.5, -0.3, -1., WHITE),
+    ];
+    for (lights, backdrop) in lights.iter().flat_map(|l| [(l, true), (l, false)]) {
+        let lights: Vec<_> = serde_json::from_value(lights.clone())?;
+        let shade = surface.shade(&image, 300, &lights, backdrop).unwrap();
+        let mut rows = image.clone();
+        shade.cover(&mut rows);
+        let mut single = image.clone();
+        for (x, y, p) in single.enumerate_pixels_mut() {
+            shade.apply((x as f32 + 0.5) / 200., (y as f32 + 0.5) / 300., p);
+        }
+        assert_ne!(rows, image);
+        assert!(rows == single);
+    }
+    Ok(())
+}
+
+#[test]
+fn layers_get_the_same_light_when_rows_cannot_share_work() -> Result<()> {
+    let root = Path::new("../../apps/mobile/assets");
+    for flip in [false, true] {
+        let mut state = scene("aurora.png", 1024, 1536);
+        let layer = &mut state["layers"][0];
+        layer["lights"] = lamp(-0.6, -0.2, 0.3, [0.2, 0.9, 0.8]);
+        layer["flip"] = json!(flip);
+        layer["scale"] = json!(0.7);
+        layer["x"] = json!(0.2);
+        layer["y"] = json!(-0.3);
+        let upright = serde_json::from_value::<Scene>(state.clone())?;
+        // A turn too small to move a pixel still disables sharing between rows.
+        state["layers"][0]["rotation"] = json!(1e-6);
+        let turned = serde_json::from_value::<Scene>(state)?;
+        let render = |scene: Scene| scene.render(root, 300, 450, false);
+        let (upright, turned) = (render(upright)?, render(turned)?);
+        let gap = upright
+            .iter()
+            .zip(turned.iter())
+            .map(|(a, b)| a.abs_diff(*b));
+        assert!(gap.max() <= Some(1));
+    }
+    Ok(())
+}

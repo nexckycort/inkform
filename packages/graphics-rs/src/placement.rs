@@ -34,8 +34,27 @@ impl<'a> Placement<'a> {
         }
         (u, v)
     }
+    /// Returns the image position of every column and row when they do not depend on each other.
+    pub fn axes(&self) -> Option<[Vec<f32>; 2]> {
+        if self.angle != [0., 0.] || self.turn.0 != 0. || self.wrap.is_some() {
+            return None;
+        }
+        let columns: Option<_> = (0..self.canvas.0 as u32)
+            .map(|x| Some(self.locate(self.point(x, 0))?.0 / self.size.0))
+            .collect();
+        let rows: Option<_> = (0..self.canvas.1 as u32)
+            .map(|y| Some(self.locate(self.point(0, y))?.1 / self.size.1))
+            .collect();
+        Some([columns?, rows?])
+    }
     #[inline]
-    pub fn source(&self, (u, v): (f32, f32)) -> Option<(f32, f32)> {
+    pub fn source(&self, point: (f32, f32)) -> Option<(f32, f32)> {
+        let (sw, sh) = self.size;
+        self.locate(point)
+            .filter(|&(sx, sy)| sx >= 0. && sy >= 0. && sx < sw && sy < sh)
+    }
+    #[inline]
+    fn locate(&self, (u, v): (f32, f32)) -> Option<(f32, f32)> {
         let ((wf, hf), (sw, sh), (sn, cs)) = (self.canvas, self.size, self.turn);
         let (dx, dy) = ((u - self.layer.x) * wf, (v - self.layer.y) * hf);
         let local = (
@@ -48,7 +67,7 @@ impl<'a> Placement<'a> {
         };
         let sx = (if self.layer.flip { -lx } else { lx }) + sw * 0.5;
         let sy = ly + sh * 0.5;
-        (sx >= 0. && sy >= 0. && sx < sw && sy < sh).then_some((sx, sy))
+        Some((sx, sy))
     }
     /// Expresses lamps from the canvas in the coordinates of this layer's image.
     pub fn lamps(&self) -> Vec<Light> {
