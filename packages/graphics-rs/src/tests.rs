@@ -189,6 +189,7 @@ fn opposite_lights_swap_highlights_and_shadows_without_moving_edges() -> Result<
         }
     });
     let mut state = scene(&store(&dir, &src)?, 100, 100);
+    state["backdrop"] = json!(false);
     for target in ["/lights", "/layers/0/lights"] {
         state["lights"] = json!([]);
         let mut render = |x: i32| -> Result<RgbaImage> {

@@ -6,7 +6,7 @@ The renderer keeps one preview in flight and replaces pending work with the late
 
 1. Use release builds on the same device with the bundled 1024 × 1536 artwork. Repeat with a 3072-pixel image and a three-layer scene.
 2. Measure cold start, gesture latency, dropped frames, peak memory and export time with Android Studio Profiler or Instruments. Record the device, OS version, thermal conditions, image dimensions, median and p95.
-3. Move a light, switch light angles, drag a layer and zoom in. Confirm that detail returns after each gesture. Check that ten exports do not retain ten image buffers.
+3. Move a light, change its depth, drag a layer and zoom in. Confirm that detail returns after each gesture. Check that ten exports do not retain ten image buffers.
 4. Repeat after each change. From `packages/graphics-rs`, run `cargo test --release render_illustration -- --nocapture` to measure warm CPU composition separately.
 
 ## Initial Android observations

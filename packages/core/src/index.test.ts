@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import {
   commit,
-  aimLight,
+  moveLight,
   decodeStudio,
   editLayer,
   neutralGrade,
@@ -98,13 +98,19 @@ test('layer adjustments survive saving and undo without affecting siblings', () 
   }
 })
 
-test('aiming a light preserves framing, the other lamp and all other targets', () => {
+test('moving a light preserves framing, the other lamp and all other targets', () => {
   const base = sample().entries[0]!.scene
-  const next = aimLight(base, 0, 1, 3, 4)
-  expect(next.layers[0]!.lights[1]).toMatchObject({
-    x: 0.6,
-    y: 0.8,
+  const next = moveLight(base, 0, 1, { x: 3, y: 0.9 })
+  const lamp = next.layers[0]!.lights[1]!
+  expect(lamp).toMatchObject({
+    x: 1,
+    y: 0.9,
+    z: base.layers[0]!.lights[1]!.z,
     power: 0.8,
+  })
+  expect(moveLight(next, 0, 1, { z: -2 }).layers[0]!.lights[1]).toEqual({
+    ...lamp,
+    z: -1,
   })
   expect(next.layers[0]!.lights[0]).toBe(base.layers[0]!.lights[0])
   expect(next.lights).toBe(base.lights)
@@ -112,11 +118,11 @@ test('aiming a light preserves framing, the other lamp and all other targets', (
   expect({ ...next.layers[0], lights: base.layers[0]!.lights }).toEqual(
     base.layers[0]!
   )
-  const global = aimLight(next, -1, 0, -1, 0)
+  const global = moveLight(next, -1, 0, { x: -1 })
   expect(global.layers).toBe(next.layers)
   expect(global.lights[0]!.x).toBe(-1)
   expect(
-    aimLight(editLayer(base, 0, { visible: false }), 0, 0, 1, 0).layers[0]!
+    moveLight(editLayer(base, 0, { visible: false }), 0, 0, { x: 1 }).layers[0]!
       .lights
   ).toBe(base.layers[0]!.lights)
 })
@@ -236,10 +242,19 @@ test('version 5 lamps keep their direction in front of the subject after migrati
     for (const target of [entry.scene, ...entry.scene.layers])
       for (const light of target.lights) delete light.z
   expect(() => decodeStudio(project)).toThrow('Missing light depth')
+  for (const entry of project.entries) delete entry.scene.backdrop
   const migrated = decodeStudio({ ...project, version: 5 })
   const next = migrated.entries[1]!.scene
   expect(migrated.version).toBe(6)
   expect(next.lights[0]).toMatchObject({ x: -0.6, y: 0, z: 0.8 })
+  expect(next.backdrop).toBe(true)
+  expect(() =>
+    decodeStudio({
+      ...migrated,
+      entries: [{ title: 'Old', scene: { ...next, backdrop: undefined } }],
+      index: 0,
+    })
+  ).toThrow()
   expect(next.layers[0]!.skinMask).toBe('7.png')
   expect(next.layers[0]!.lights).toEqual(defaultLights())
   expect(decodeStudio(JSON.parse(JSON.stringify(migrated)))).toEqual(migrated)

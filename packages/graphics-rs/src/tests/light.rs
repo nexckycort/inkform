@@ -4,10 +4,14 @@ use crate::light::Surface;
 const WHITE: [f32; 3] = [1.; 3];
 
 fn aurora(lights: Value) -> Result<RgbaImage> {
+    flash(lights, false)?.render(Path::new("../../apps/mobile/assets"), 400, 600, false)
+}
+
+fn flash(lights: Value, backdrop: bool) -> Result<Scene> {
     let mut state = scene("aurora.png", 1024, 1536);
-    state["layers"][0]["lights"] = lights;
-    let scene: Scene = serde_json::from_value(state)?;
-    scene.render(Path::new("../../apps/mobile/assets"), 400, 600, false)
+    state["lights"] = lights;
+    state["backdrop"] = json!(backdrop);
+    Ok(serde_json::from_value(state)?)
 }
 
 fn lamp(x: f32, y: f32, z: f32, color: [f32; 3]) -> Value {
@@ -106,5 +110,66 @@ fn skin_and_fit_read_the_photo_without_its_lamps() -> Result<()> {
     let lit: Scene = serde_json::from_value(state)?;
     let photo = |mut scene: Scene| scene.photo_below(root, 1, 256).map(|(_, photo)| photo);
     assert_eq!(photo(lit)?, photo(plain)?);
+    Ok(())
+}
+
+#[test]
+fn layer_lamps_stay_on_the_canvas_when_the_layer_changes() -> Result<()> {
+    let dir = std::env::temp_dir().join(id());
+    fs::create_dir_all(&dir)?;
+    let source = RgbaImage::from_pixel(120, 120, Rgba([128, 128, 128, 255]));
+    let mut state = scene(&store(&dir, &source)?, 120, 120);
+    state["layers"][0]["lights"] = lamp(-0.8, 0., 0.2, WHITE);
+    let sides = |state: &Value| -> Result<(f32, f32)> {
+        let scene: Scene = serde_json::from_value(state.clone())?;
+        let image = scene.render(&dir, 120, 120, false)?;
+        Ok((
+            brightness(&image, [35, 50, 10, 20]),
+            brightness(&image, [75, 50, 10, 20]),
+        ))
+    };
+    let (left, right) = sides(&state)?;
+    assert!(left > right + 15.);
+    for (field, value) in [
+        ("flip", json!(true)),
+        ("rotation", json!(180)),
+        ("scale", json!(0.6)),
+    ] {
+        let mut changed = state.clone();
+        changed["layers"][0][field] = value;
+        let (left, right) = sides(&changed)?;
+        assert!(left > right + 15., "{field}: {left} {right}");
+    }
+    let mut near = state.clone();
+    near["layers"][0]["x"] = json!(-0.2);
+    assert!(sides(&near)?.1 - right < 2.);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn paper_receives_light_and_shadow_unless_it_must_stay_blank() -> Result<()> {
+    let root = Path::new("../../apps/mobile/assets");
+    let render = |lights, draft| flash(lights, true)?.render(root, 300, 450, draft);
+    let (beside, corner) = ([262, 150, 20, 20], [5, 425, 15, 15]);
+    for draft in [false, true] {
+        let front = render(lamp(0., -0.1, 1., WHITE), draft)?;
+        assert!(brightness(&front, beside) > 235.);
+        let left = render(lamp(-0.8, -0.1, 0.1, WHITE), draft)?;
+        let right = render(lamp(0.8, -0.1, 0.1, WHITE), draft)?;
+        assert!(brightness(&right, beside) > brightness(&left, beside) + 40.);
+        let behind = render(lamp(0.5, -0.3, -1., WHITE), draft)?;
+        assert!(brightness(&behind, beside) > brightness(&behind, corner) + 80.);
+        assert!(brightness(&behind, corner) < 140.);
+    }
+    let lights = lamp(0.5, -0.3, -1., WHITE);
+    let ink = flash(lights.clone(), true)?.transparent(root, 300, 450, true)?;
+    let plain = flash(json!([]), true)?.transparent(root, 300, 450, true)?;
+    assert_eq!(ink[(12, 430)], plain[(12, 430)]);
+    let mut state = scene("aurora.png", 1024, 1536);
+    state["lights"] = lights;
+    state["style"] = json!("stencil");
+    let stencil = serde_json::from_value::<Scene>(state)?.render(root, 300, 450, false)?;
+    assert!(brightness(&stencil, corner) > 250.);
     Ok(())
 }

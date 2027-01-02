@@ -58,6 +58,7 @@ const scene = Schema.Struct({
   height: dimension,
   layers: Schema.Array(layer).check(Schema.isBetweenLength(1, 12)),
   lights,
+  backdrop: Schema.optionalKey(Schema.Boolean),
   angle: Schema.Tuple([coordinate, coordinate]),
   contrast: coordinate,
   style: Schema.Literals([
@@ -97,15 +98,15 @@ const studio = Schema.Struct({
   ),
 })
 function placeLight(
-  light: (typeof scene.Type)['lights'][number],
+  lamp: (typeof scene.Type)['lights'][number],
   version: number
 ) {
-  if (version >= 6 && light.z === undefined)
+  if (version >= 6 && lamp.z === undefined)
     throw new Error('Missing light depth')
   return {
-    ...light,
-    z: light.z ?? frontDepth(light.x, light.y),
-    color: [...light.color],
+    ...lamp,
+    z: lamp.z ?? frontDepth(lamp.x, lamp.y),
+    color: [...lamp.color],
   }
 }
 const decode = Schema.decodeUnknownSync(studio)
@@ -126,11 +127,14 @@ export function decodeStudio(value: unknown): Studio {
     entries: project.entries.map((entry) => {
       if (project.version >= 3 && !entry.scene.stencil)
         throw new Error('Missing stencil settings')
+      if (project.version >= 6 && entry.scene.backdrop === undefined)
+        throw new Error('Missing backdrop')
       return {
         title: entry.title,
         scene: {
           ...entry.scene,
           angle: [...entry.scene.angle],
+          backdrop: entry.scene.backdrop ?? true,
           stencil: { ...(entry.scene.stencil ?? stencilPresets.Fine) },
           layers: entry.scene.layers.map((item) => {
             if (

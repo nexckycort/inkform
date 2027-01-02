@@ -4,7 +4,6 @@ import { stencilPresets, type Stencil } from './stencil.ts'
 export { stencilPresets, type Stencil } from './stencil.ts'
 import {
   defaultLights,
-  frontDepth,
   neutralGrade,
   type Grade,
   type Light,
@@ -12,7 +11,7 @@ import {
 export {
   colors,
   defaultLights,
-  frontDepth,
+  lampReach,
   neutralGrade,
   rgb,
   linear,
@@ -52,6 +51,7 @@ export type Scene = {
   height: number
   layers: Layer[]
   lights: Light[]
+  backdrop: boolean
   angle: number[]
   contrast: number
   style: string
@@ -92,6 +92,7 @@ export function scene(image: ImageFile): Scene {
     style: 'original',
     stencil: { ...stencilPresets.Fine },
     lights: defaultLights(),
+    backdrop: true,
   }
 }
 export const initial = (image: ImageFile): Studio => ({
@@ -157,22 +158,20 @@ export {
   PROJECT_VERSION,
 } from './project-file.ts'
 
-export function aimLight(
+export function moveLight(
   base: Scene,
   target: number,
   index: number,
-  x: number,
-  y: number
+  position: Partial<Pick<Light, 'x' | 'y' | 'z'>>
 ): Scene {
   const selected = base.layers[target]
   const lamps = selected?.lights ?? base.lights
   const lamp = lamps[index]
   if (!lamp || (target !== -1 && !selected?.visible)) return base
-  const radius = Math.max(1, Math.hypot(x, y))
   const lights = replace(lamps, index, {
-    x: x / radius,
-    y: y / radius,
-    z: frontDepth(x / radius, y / radius),
+    x: clamp(position.x ?? lamp.x, -1, 1),
+    y: clamp(position.y ?? lamp.y, -1, 1),
+    z: clamp(position.z ?? lamp.z, -1, 1),
     power: lamp.power || 0.8,
   })
   return selected ? editLayer(base, target, { lights }) : { ...base, lights }

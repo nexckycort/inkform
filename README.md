@@ -57,11 +57,11 @@ Auto fit runs locally on a reduced image. Clear silhouettes work best. Clothing,
 
 **Split** separates the visible composition by tone into ink, shadows and color. Use the brush to isolate or erase a manually painted region. Both operations merge visible layers first. History retains the previous editable composition.
 
-The local lighting effect estimates relief from luminance. The Angle tool moves the selected light and its shadows while keeping the artwork fixed. Drag the sphere or canvas, or choose Top, Bottom, Left or Right. The reset button centers the light. Older projects retain their saved perspective. Recovery of truly hidden surfaces is outside the current feature set.
+Lighting uses an on-device depth estimate, so lamps shade the volume of the subject instead of its lines. See [depth lighting](docs/lighting.md). Older projects retain their saved perspective. Recovery of truly hidden surfaces is outside the current feature set.
 
 ## Light and color
 
-Use **Light → All** for the final composition or tap a numbered thumbnail to work on one layer. Studio, Split, Neon and Dusk each set up two lights. Pick Light 1 or Light 2, drag the sphere to change its direction and adjust its color and intensity. The power button switches off one light. Reset clears both lights on the selected target. Layer lights move with their source image. Global lighting runs after the layers have been combined.
+Use **Light → All** for the final composition or tap a numbered thumbnail to work on one layer. Studio, Front, Backlight, Split, Neon and Dusk each place two lights. Drag a numbered light over the design to move it. **Depth** takes the selected light from behind the subject to in front of it. A light behind the subject has a dark center. **Background** lets white paper receive light and shadow, which gives a backlight its glow. Turn it off to keep the paper white. Stencils and ink-only exports always keep it blank. Adjust color and intensity for each light. The power button switches off one light. Reset clears both lights on the selected target. Layer lights illuminate one layer and keep their place on the canvas when that layer moves. Global lighting runs after the layers have been combined.
 
 **Color** edits the selected layer. Its three tabs provide the following adjustments.
 

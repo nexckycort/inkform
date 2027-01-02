@@ -5,7 +5,6 @@ import {
   type LetteringSpec,
   editLayer,
   type PrintOptions,
-  aimLight,
   moveGroup,
   separate,
   separateElements,
@@ -45,8 +44,10 @@ import { cleanBrush } from './brush-tools'
 import { ColorPanel } from './color-panel'
 import { createDraft } from './draft'
 import { ExportSheet } from './export-sheet'
+import { LampHandles } from './lamp-handles'
 import { Lettering } from './lettering'
 import { Library } from './library'
+import { Lighting } from './lighting'
 import { LivePreview } from './live'
 import { Looks } from './looks'
 import { importPsd, exportPsd } from './psd'
@@ -59,7 +60,7 @@ import {
   keepCanvas,
 } from './studio-menu'
 import { Timelapse } from './timelapse'
-import { Angle, BrushTools, Layers, Lighting, Tool, Toolbar } from './tools'
+import { BrushTools, Layers, Tool, Toolbar } from './tools'
 import { WrapPanel } from './wrap-panel'
 
 const fail = (e: unknown) =>
@@ -135,14 +136,11 @@ export default function Editor({
           next,
           tool === 'layers' || tool === 'wrap'
             ? 'Move layer'
-            : tool === 'angle'
-              ? 'Light angle · ' +
-                (globalLight ? 'All' : 'Layer ' + (index + 1))
-              : tool === 'color'
-                ? 'Layer color'
-                : globalLight
-                  ? 'Lighting · All'
-                  : 'Lighting · Layer ' + (index + 1)
+            : tool === 'color'
+              ? 'Layer color'
+              : globalLight
+                ? 'Lighting · All'
+                : 'Lighting · Layer ' + (index + 1)
         )
     },
   }
@@ -297,7 +295,6 @@ export default function Editor({
     })
   }
   const target = globalLight ? -1 : index
-  const light = (base.layers[target]?.lights ?? base.lights)[lamp]!
   const controls = {
     ...edits,
     root,
@@ -334,7 +331,6 @@ export default function Editor({
         }
       />
     ),
-    angle: <Angle {...controls} />,
     style: <Looks {...edits} />,
     layers: (
       <Layers
@@ -459,20 +455,23 @@ export default function Editor({
             selected={index}
             {...brush}
             setStrokes={(strokes) => paint((p) => ({ ...p, strokes }))}
-            move={(x, y) =>
-              preview(
-                tool === 'layers' || tool === 'wrap'
-                  ? moveGroup(base, index, x, y)
-                  : aimLight(
-                      base,
-                      target,
-                      lamp,
-                      light.x + x * 2,
-                      light.y + y * 2
-                    )
-              )
-            }
+            move={(x, y) => preview(moveGroup(base, index, x, y))}
             finish={edits.finish}
+            renderOverlay={
+              tool === 'light'
+                ? (frame) => (
+                    <LampHandles
+                      base={base}
+                      draft={draft}
+                      frame={frame}
+                      target={target}
+                      active={lamp}
+                      select={setLamp}
+                      finish={edits.finish}
+                    />
+                  )
+                : undefined
+            }
           />
           {!(tablet && collapsed) && (
             <View style={sidePanel ? { width: panelWidth } : undefined}>

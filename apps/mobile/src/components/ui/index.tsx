@@ -1,4 +1,3 @@
-import { clamp, Light } from '@inkform/core'
 import { palette } from '@inkform/theme'
 import Slider from '@react-native-community/slider'
 import type { LucideIcon } from 'lucide-react-native'
@@ -10,18 +9,9 @@ import {
   Text,
   StyleSheet,
   Pressable,
-  GestureResponderEvent,
   StyleProp,
   ViewStyle,
 } from 'react-native'
-import Svg, {
-  Defs,
-  RadialGradient,
-  Stop,
-  Circle,
-  Ellipse,
-  Line,
-} from 'react-native-svg'
 import { useLocale } from '../../locale'
 
 export const mint = palette.mint,
@@ -181,6 +171,7 @@ export function Range({
   max = 1,
   unit = '%',
   factor = 100,
+  text,
   update,
   end,
 }: {
@@ -190,6 +181,7 @@ export function Range({
   max?: number
   unit?: string
   factor?: number
+  text?: string
   update: (v: number) => void
   end: (v: number) => void
 }) {
@@ -220,19 +212,21 @@ export function Range({
         style={[
           s.small,
           {
-            minWidth: 40,
+            minWidth: text === undefined ? 40 : 52,
             textAlign: 'right',
             fontVariant: ['tabular-nums'],
             color: palette.value,
           },
         ]}
       >
-        {factor === 2
-          ? (value * factor)
-              .toFixed(1)
-              .replace('.', locale === 'es' ? ',' : '.')
-          : Math.round(value * factor)}
-        {unit}
+        {text !== undefined
+          ? t(text)
+          : factor === 2
+            ? (value * factor)
+                .toFixed(1)
+                .replace('.', locale === 'es' ? ',' : '.')
+            : Math.round(value * factor)}
+        {text === undefined && unit}
       </Text>
     </View>
   )
@@ -254,126 +248,6 @@ export function Logo() {
       >
         Inkform
       </Text>
-    </View>
-  )
-}
-export function Orb({
-  light,
-  size,
-  angle,
-  move,
-  end,
-}: {
-  light: Light
-  size: number
-  angle?: boolean
-  move: (x: number, y: number) => void
-  end: () => void
-}) {
-  const { t, locale } = useLocale()
-  const set = (e: GestureResponderEvent) => {
-    let x = (e.nativeEvent.locationX / size - 0.5) * 2.3,
-      y = (e.nativeEvent.locationY / size - 0.5) * 2.3
-    const k = Math.max(1, Math.hypot(x, y))
-    move(clamp(x / k, -1, 1), clamp(y / k, -1, 1))
-  }
-  const { x, y } = light
-  const color =
-    '#' +
-    light.color
-      .map((c) =>
-        Math.round(c * 255)
-          .toString(16)
-          .padStart(2, '0')
-      )
-      .join('')
-  return (
-    <View
-      accessibilityLanguage={locale}
-      accessibilityLabel={t(angle ? 'Light angle' : 'Light direction')}
-      style={{ width: size, height: size }}
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={set}
-      onResponderMove={set}
-      onResponderRelease={end}
-      onResponderTerminate={end}
-    >
-      <Svg
-        pointerEvents='none'
-        width={size}
-        height={size}
-        viewBox='0 0 120 120'
-      >
-        <Defs>
-          <RadialGradient
-            id='sphere'
-            cx={60 + x * 38}
-            cy={60 + y * 38}
-            rx='78'
-            ry='78'
-            gradientUnits='userSpaceOnUse'
-          >
-            <Stop offset='0' stopColor={palette.white} />
-            <Stop offset='0.22' stopColor={color} />
-            <Stop offset={0.56} stopColor={color} stopOpacity={0.62} />
-            <Stop offset={0.86} stopColor={palette.sphere} />
-            <Stop offset='1' stopColor={palette.shadow} />
-          </RadialGradient>
-        </Defs>
-        <Circle
-          cx='60'
-          cy='60'
-          r='56'
-          stroke={palette.orbit}
-          strokeDasharray='2 5'
-          fill='none'
-        />
-        <Circle cx='60' cy='60' r='47' fill={palette.sphereBase} />
-        {!angle ? (
-          <Circle cx='60' cy='60' r='47' fill='url(#sphere)' />
-        ) : (
-          <>
-            <Circle cx='60' cy='60' r='47' fill='url(#sphere)' opacity={0.64} />
-            {[15, 30, 47].map((r) => (
-              <React.Fragment key={r}>
-                <Ellipse
-                  cx='60'
-                  cy='60'
-                  rx={r}
-                  ry='47'
-                  stroke={palette.globe}
-                  fill='none'
-                />
-                <Ellipse
-                  cx='60'
-                  cy='60'
-                  rx='47'
-                  ry={r}
-                  stroke={palette.globe}
-                  fill='none'
-                />
-              </React.Fragment>
-            ))}
-            <Line
-              x1='60'
-              y1='60'
-              x2={60 + 50 * x}
-              y2={60 + 50 * y}
-              stroke={mint}
-              strokeWidth={2}
-            />
-          </>
-        )}
-        <Circle
-          cx={60 + 50 * x}
-          cy={60 + 50 * y}
-          r='7.5'
-          fill={mint}
-          stroke={palette.handle}
-          strokeWidth='2.5'
-        />
-        <Circle cx={60 + 50 * x} cy={60 + 50 * y} r='2' fill={palette.shadow} />
-      </Svg>
     </View>
   )
 }

@@ -8,7 +8,9 @@ export type Light = {
   power: number
   color: number[]
 }
-/** Keeps a lamp on the front half of the sphere that the light controls show. */
+/** Canvas fraction from the center to a lamp at 1. Keep in sync with light.rs. */
+export const lampReach = 0.75
+/** Depth of a lamp saved before version 6, when lamps moved over a sphere. */
 export const frontDepth = (x: number, y: number) =>
   Math.sqrt(Math.max(0, 1 - x * x - y * y))
 export const colors = [

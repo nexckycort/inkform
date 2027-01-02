@@ -7,7 +7,11 @@ use std::sync::OnceLock;
 const RELIEF: f32 = 0.42;
 const FORM: f32 = 1.5;
 const FALLOFF: f32 = 0.16;
+// Keep in sync with lampReach in packages/core.
 const REACH: f32 = 0.75;
+const RIM: f32 = 520.;
+const GLOW: f32 = 2.4;
+const GLOW_SPREAD: f32 = 0.055;
 const STEPS: usize = 20;
 const PAPER_EDGE: f32 = 512.;
 
@@ -26,11 +30,26 @@ impl Light {
         self.power > 0.
     }
 
+    fn depth(&self) -> f32 {
+        self.z
+            .unwrap_or_else(|| (1. - self.x * self.x - self.y * self.y).max(0.).sqrt())
+    }
+
+    /// Moves a lamp to another frame, given the size of that frame relative to this one.
+    pub fn moved(&self, span: f32, place: impl Fn(f32, f32) -> (f32, f32)) -> Self {
+        let (x, y) = place(self.x * REACH, self.y * REACH);
+        let z = self.depth();
+        Self {
+            x: x / REACH,
+            y: y / REACH,
+            z: Some(if z > 0. { z / span } else { z }),
+            ..self.clone()
+        }
+    }
+
     fn position(&self, width: f32, height: f32) -> [f32; 3] {
-        let z = self
-            .z
-            .unwrap_or_else(|| (1. - self.x * self.x - self.y * self.y).max(0.).sqrt());
-        let height_above = if z < 0. {
+        let z = self.depth();
+        let above = if z < 0. {
             RELIEF * (1.1 + z * 0.95)
         } else {
             RELIEF * 1.1 + z * 0.85
@@ -38,7 +57,7 @@ impl Light {
         [
             (0.5 + self.x * REACH) * width,
             (0.5 + self.y * REACH) * height,
-            height_above,
+            above,
         ]
     }
 }
@@ -48,12 +67,13 @@ pub(crate) struct Relief {
     width: u32,
     height: u32,
     form: Vec<f32>,
+    solid: Vec<f32>,
     rise: Vec<f32>,
     slope: Vec<[f32; 2]>,
 }
 
 impl Relief {
-    fn new(surface: &Surface, step: u32) -> Self {
+    fn new(surface: &Surface, step: u32, paper: Option<&Paper>) -> Self {
         let (width, height) = (surface.width.div_ceil(step), surface.height.div_ceil(step));
         let (w, h) = (width as usize, height as usize);
         let edge = w.max(h) as f32;
@@ -63,10 +83,22 @@ impl Relief {
                 surface.at(x / width as f32, y / height as f32)
             })
             .collect();
-        let mut around = form.clone();
         blur(&mut form, w, h, (edge / 130.).round() as usize);
+        let solid: Vec<_> = match paper {
+            Some(paper) => form
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+                    let [cover, _, level] = paper.at(x / w as f32, y / h as f32);
+                    (f - level).max(0.) * (1. - cover)
+                })
+                .collect(),
+            None => form.clone(),
+        };
+        let mut around = solid.clone();
         blur(&mut around, w, h, (edge / 45.).round() as usize);
-        let rise = form
+        let rise = solid
             .iter()
             .zip(&around)
             .map(|(f, a)| (f - a).max(0.))
@@ -89,6 +121,7 @@ impl Relief {
             width,
             height,
             form,
+            solid,
             rise,
             slope,
         }
@@ -100,18 +133,32 @@ pub(crate) struct Shade<'a> {
     width: u32,
     height: u32,
     gain: Vec<[f32; 3]>,
+    wall: Option<Vec<[f32; 3]>>,
     paper: Option<&'a Paper>,
 }
 
 impl<'a> Shade<'a> {
-    pub fn new(relief: &Relief, lights: &[Light], paper: Option<&'a Paper>) -> Option<Self> {
+    pub fn new(
+        relief: &Relief,
+        lights: &[Light],
+        paper: Option<&'a Paper>,
+        backdrop: bool,
+    ) -> Option<Self> {
         let lights: Vec<_> = lights.iter().take(2).filter(|l| l.on()).collect();
         let key = lights.iter().map(|l| l.power).reduce(f32::max)?;
         let (w, h) = (relief.width as usize, relief.height as usize);
         let edge = w.max(h) as f32;
         let form = &relief.form;
-        let ambient = 1. - 0.86 * key.min(1.);
+        let total: f32 = lights.iter().map(|l| l.power).sum();
+        // Front light fills shadows. Beside or behind the subject they fall close to black.
+        let drama = lights
+            .iter()
+            .map(|l| l.power * (1. - l.depth()).clamp(0., 2.))
+            .sum::<f32>()
+            / total;
+        let ambient = 1. - (1. - 0.14 * (-1.1 * drama).exp()) * key.min(1.);
         let mut gain = vec![[ambient; 3]; w * h];
+        let mut wall = (backdrop && paper.is_some()).then(|| gain.clone());
         for light in lights {
             let position = light.position(w as f32 / edge, h as f32 / edge);
             let center = [
@@ -120,10 +167,13 @@ impl<'a> Shade<'a> {
                 position[2] - 0.5 * RELIEF,
             ];
             let reach = 1. + center.iter().map(|v| v * v).sum::<f32>() / FALLOFF;
-            let strength = light.power * 1.5 * reach.powf(0.85);
-            let rim = light.power * 20. * (-light.z.unwrap_or(0.)).max(0.);
+            let behind = (-light.depth()).max(0.);
+            let strength = light.power * 1.5 * reach.powf(0.85) * (1. - 0.5 * behind);
+            let rim = light.power * RIM * behind;
             let tint = light.color.map(|c| c * c);
-            let mut shadow = shadows(form, w, h, position);
+            let pure = 1. - tint.iter().copied().fold(1., f32::min);
+            let paint = light.power * (1. - 0.55 * pure);
+            let mut shadow = shadows(&relief.solid, w, h, position);
             blur(&mut shadow, w, h, (edge / 100.).round() as usize);
             for (i, out) in gain.iter_mut().enumerate() {
                 let [gx, gy] = relief.slope[i];
@@ -137,9 +187,23 @@ impl<'a> Shade<'a> {
                     / ((1. + gx * gx + gy * gy) * distance.max(1e-6)).sqrt();
                 let wrapped = ((facing + 0.12) / 1.12).max(0.);
                 let amount = strength * wrapped * shadow[i] / (1. + distance / FALLOFF)
-                    + rim * relief.rise[i];
+                    + rim * relief.rise[i] * relief.rise[i]
+                        / (1. + (distance - ray[2] * ray[2]) / FALLOFF);
                 for (out, tint) in out.iter_mut().zip(tint) {
                     *out += amount * tint;
+                }
+                if let Some(wall) = &mut wall {
+                    let across = ray[0] * ray[0] + ray[1] * ray[1];
+                    let distance = across + position[2] * position[2];
+                    let facing = position[2] / distance.sqrt();
+                    let open = shadow[i] + (1. - shadow[i]) * behind;
+                    let front =
+                        strength * 1.3 * (1. - 0.55 * pure) * facing / (1. + distance / FALLOFF);
+                    let glow = paint * GLOW / (1. + across / GLOW_SPREAD).powi(2);
+                    let amount = open * (front + (glow - front) * behind);
+                    for (out, tint) in wall[i].iter_mut().zip(tint) {
+                        *out += amount * tint;
+                    }
                 }
             }
         }
@@ -147,6 +211,7 @@ impl<'a> Shade<'a> {
             width: relief.width,
             height: relief.height,
             gain,
+            wall,
             paper,
         })
     }
@@ -155,13 +220,23 @@ impl<'a> Shade<'a> {
     pub fn apply(&self, u: f32, v: f32, p: &mut Rgba<u8>) {
         let gain = depth::sample(self.width, self.height, u, v, |i| self.gain[i]);
         let white = p[0].min(p[1]).min(p[2]) as f32;
-        let keep = match self.paper {
-            Some(paper) if white > 200. => ((white - 200.) / 46.).min(1.) * paper.at(u, v),
-            _ => 0.,
+        let (keep, wall) = match (self.paper, &self.wall) {
+            (Some(paper), Some(wall)) => {
+                let [cover, near, _] = paper.at(u, v);
+                let pale = ((white - 120.) / 110.).clamp(0., 1.);
+                (
+                    cover.max(near * pale),
+                    depth::sample(self.width, self.height, u, v, |i| wall[i]),
+                )
+            }
+            (Some(paper), None) if white > 200. => {
+                (((white - 200.) / 46.).min(1.) * paper.at(u, v)[0], [1.; 3])
+            }
+            _ => (0., [1.; 3]),
         };
         let (linear, encoded) = curves();
-        for (c, gain) in p.0.iter_mut().zip(gain) {
-            let gain = gain + (1. - gain) * keep;
+        for ((c, gain), wall) in p.0.iter_mut().zip(gain).zip(wall) {
+            let gain = gain + (wall - gain) * keep;
             let value = linear[*c as usize];
             let lit = if gain > 1. {
                 value * gain / (1. + value * (gain - 1.))
@@ -246,11 +321,11 @@ fn smooth(
 pub(crate) struct Paper {
     width: u32,
     height: u32,
-    cover: Vec<f32>,
+    cells: Vec<[f32; 3]>,
 }
 
 impl Paper {
-    pub fn find(image: &RgbaImage) -> Option<Self> {
+    pub fn find(image: &RgbaImage, depth: impl Fn(f32, f32) -> f32) -> Option<Self> {
         let (w, h) = image.dimensions();
         let f = (PAPER_EDGE / w.max(h) as f32).min(1.);
         let side = |n: u32| ((n as f32 * f).round() as u32).max(1);
@@ -269,6 +344,8 @@ impl Paper {
         let mut blank = 0;
         let mut border = 0;
         let mut cover = vec![0.; (width * height) as usize];
+        let mut seed = cover.clone();
+        let mut gap = vec![false; cover.len()];
         let mut seen = vec![false; cover.len()];
         let mut region = Vec::new();
         for y in 0..height {
@@ -305,7 +382,10 @@ impl Paper {
                 // Gaps between locks of hair are evenly white, unlike highlights on a face.
                 if open || region.len() > 24 && pure * 10 > region.len() * 6 {
                     for &(x, y) in &region {
-                        cover[(y * width + x) as usize] = 1.;
+                        let i = (y * width + x) as usize;
+                        cover[i] = 1.;
+                        seed[i] = f32::from(open);
+                        gap[i] = !open;
                     }
                 }
             }
@@ -313,17 +393,45 @@ impl Paper {
         if blank * 2 < border {
             return None;
         }
-        blur(&mut cover, width as usize, height as usize, 1);
+        let (w, h) = (width as usize, height as usize);
+        let at = |i: usize| {
+            let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+            depth(x / w as f32, y / h as f32)
+        };
+        let depths: Vec<_> = (0..w * h).map(at).collect();
+        let total = seed.iter().sum::<f32>().max(1.);
+        let mean = seed.iter().zip(&depths).map(|(s, d)| s * d).sum::<f32>() / total;
+        let mut level: Vec<_> = seed.iter().zip(&depths).map(|(s, d)| s * d).collect();
+        let wide = w.max(h) / 12;
+        blur(&mut level, w, h, wide);
+        blur(&mut seed, w, h, wide);
+        for (level, seed) in level.iter_mut().zip(&seed) {
+            *level = (*level + mean * 0.01) / (seed + 0.01);
+        }
+        // White areas that stand out from the paper around them belong to the subject.
+        for (i, cover) in cover.iter_mut().enumerate() {
+            let slack = if gap[i] { 0.05 } else { 0.12 };
+            *cover *= (2. - (depths[i] - level[i]) / slack).clamp(0., 1.);
+        }
+        let mut near = cover.clone();
+        blur(&mut cover, w, h, 1);
+        blur(&mut near, w, h, 5);
+        let cells = cover
+            .iter()
+            .zip(&near)
+            .zip(&level)
+            .map(|((c, n), l)| [(c * 4.).min(1.), (n * 2.5).min(1.), *l])
+            .collect();
         Some(Self {
             width,
             height,
-            cover,
+            cells,
         })
     }
 
-    fn at(&self, u: f32, v: f32) -> f32 {
-        let cover = depth::sample(self.width, self.height, u, v, |i| [self.cover[i]])[0];
-        (cover * 4.).min(1.)
+    /// Returns coverage, closeness to covered paper, and the depth of the paper around a point.
+    fn at(&self, u: f32, v: f32) -> [f32; 3] {
+        depth::sample(self.width, self.height, u, v, |i| self.cells[i])
     }
 }
 

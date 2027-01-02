@@ -9,9 +9,10 @@ The previous renderer treated brightness as height. Every hair and crack became 
 The first lit render of an image runs Depth Anything V2 Small at up to 392 pixels on the long edge. The model is released after each estimate. Depth, slopes and paper are cached in memory for the twelve most recent images. Moving a lamp reuses them and computes only direction, distance and soft shadows. Previews up to 460 pixels use half the depth resolution.
 
 - Scene lamps use one depth map composed from the visible layers, with their placement and masks. Ink and blended layers follow the surface below.
-- Layer lamps use the depth of that layer and move with it.
-- White paper around flash and inside closed gaps stays white. This applies when at least half of the border is white.
-- A lamp behind the subject darkens the front and brightens raised silhouettes.
+- Layer lamps use the depth of that layer. Their positions belong to the canvas, so moving, turning or mirroring the layer changes how it is lit.
+- White paper around flash and inside closed gaps acts as a wall behind the subject. It receives light, color and cast shadows, and glows around a lamp behind the subject. This applies when at least half of the border is white. White areas that stand out in depth from the paper around them belong to the subject.
+- Turning off **Background** keeps that paper white. Stencils, transfers, ink layers, blended layers and ink-only exports never light it.
+- A lamp behind the subject darkens the front and brightens raised silhouettes near it.
 - If the model fails, the image is lit as a flat surface.
 
 Skin detection and Auto fit ignore layer lamps, because dark or colored light hides the skin they look for.
@@ -20,7 +21,7 @@ Depth is an estimate. Flat graphics, crowded flash sheets and ambiguous drawings
 
 ## Project format
 
-Version 6 adds `z` to every lamp. Older projects keep the direction of each lamp and place it in front of the subject. Lit designs look different after the update because the renderer changed. Version 6 also stops earlier apps from opening projects with skin masks, which they would discard on save.
+Version 6 adds `z` to every lamp and `backdrop` to every scene. Older projects start with the background lit. Older projects keep the direction of each lamp and place it in front of the subject. Lit designs look different after the update because the renderer changed. Version 6 also stops earlier apps from opening projects with skin masks, which they would discard on save.
 
 ## Model provenance
 

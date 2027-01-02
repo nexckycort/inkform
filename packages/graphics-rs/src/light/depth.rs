@@ -1,4 +1,4 @@
-use super::{Paper, Relief};
+use super::{Light, Paper, Relief, Shade};
 use crate::{render::brush::threads, Result};
 use image::{imageops, RgbaImage};
 use rten::{Model, RunOptions, Value};
@@ -36,16 +36,30 @@ impl Surface {
         }
     }
 
-    pub fn relief(&self, canvas: u32) -> &Relief {
+    fn relief(&self, canvas: u32, paper: Option<&Paper>) -> &Relief {
         if canvas <= COARSE {
-            self.coarse.get_or_init(|| Relief::new(self, 2))
+            self.coarse.get_or_init(|| Relief::new(self, 2, paper))
         } else {
-            self.fine.get_or_init(|| Relief::new(self, 1))
+            self.fine.get_or_init(|| Relief::new(self, 1, paper))
         }
     }
 
-    pub fn paper(&self, image: &RgbaImage) -> Option<&Paper> {
-        self.paper.get_or_init(|| Paper::find(image)).as_ref()
+    fn paper(&self, image: &RgbaImage) -> Option<&Paper> {
+        self.paper
+            .get_or_init(|| Paper::find(image, |u, v| self.behind(u, v)))
+            .as_ref()
+    }
+
+    /// Lights an image of this surface for a canvas of the given size.
+    pub fn shade(
+        &self,
+        image: &RgbaImage,
+        canvas: u32,
+        lights: &[Light],
+        backdrop: bool,
+    ) -> Option<Shade<'_>> {
+        let paper = self.paper(image);
+        Shade::new(self.relief(canvas, paper), lights, paper, backdrop)
     }
 
     pub fn flat(width: u32, height: u32) -> Self {
@@ -74,6 +88,16 @@ impl Surface {
             cache.pop_front();
         }
         Ok(surface)
+    }
+
+    /// Lowest depth close to a point, because estimates bleed past a silhouette.
+    fn behind(&self, u: f32, v: f32) -> f32 {
+        let reach = 0.015 * self.width.max(self.height) as f32;
+        let (x, y) = (reach / self.width as f32, reach / self.height as f32);
+        [(0., 0.), (x, 0.), (-x, 0.), (0., y), (0., -y)]
+            .into_iter()
+            .map(|(x, y)| self.at(u + x, v + y))
+            .fold(1., f32::min)
     }
 
     pub fn at(&self, u: f32, v: f32) -> f32 {

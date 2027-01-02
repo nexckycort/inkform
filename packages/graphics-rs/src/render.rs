@@ -1,5 +1,7 @@
 #[path = "brush.rs"]
 pub(crate) mod brush;
+#[path = "placement.rs"]
+mod placement;
 use super::{
     color::Grade,
     file,
@@ -7,6 +9,7 @@ use super::{
     Result,
 };
 use image::{imageops, Rgba, RgbaImage};
+use placement::Placement;
 use serde::Deserialize;
 use std::{
     cell::RefCell,
@@ -44,12 +47,17 @@ pub struct Layer {
     #[serde(default)]
     lights: Vec<Light>,
 }
+fn lit() -> bool {
+    true
+}
 #[derive(Deserialize)]
 pub struct Scene {
     pub width: u32,
     pub height: u32,
     pub layers: Vec<Layer>,
     lights: Vec<Light>,
+    #[serde(default = "lit")]
+    backdrop: bool,
     angle: [f32; 2],
     contrast: f32,
     style: String,
@@ -105,62 +113,11 @@ struct Draft {
     root: PathBuf,
     layers: Vec<Layer>,
     angle: [f32; 2],
+    backdrop: bool,
     image: RgbaImage,
     surface: Surface,
 }
 thread_local! { static DRAFT: RefCell<Option<Draft>> = const {RefCell::new(None)}; }
-
-struct Placement<'a> {
-    layer: &'a Layer,
-    angle: [f32; 2],
-    canvas: (f32, f32),
-    size: (f32, f32),
-    turn: (f32, f32),
-    fit: f32,
-    wrap: Option<crate::wrap::Projection>,
-}
-impl<'a> Placement<'a> {
-    fn new(layer: &'a Layer, angle: [f32; 2], canvas: (f32, f32), size: (f32, f32)) -> Self {
-        Self {
-            layer,
-            angle,
-            canvas,
-            size,
-            turn: layer.rotation.to_radians().sin_cos(),
-            fit: layer.scale.max(0.01) * (canvas.0 / size.0).min(canvas.1 / size.1),
-            wrap: layer.wrap.projection(size.0, size.1),
-        }
-    }
-    #[inline]
-    fn point(&self, x: u32, y: u32) -> (f32, f32) {
-        let [yaw, pitch] = self.angle;
-        let (wf, hf) = self.canvas;
-        let mut u = (x as f32 + 0.5) / wf - 0.5;
-        let mut v = (y as f32 + 0.5) / hf - 0.5;
-        if yaw != 0. || pitch != 0. {
-            let depth = 1. - 0.52 * (yaw * u + pitch * v);
-            u /= depth * (1. - 0.25 * yaw.abs());
-            v /= depth * (1. - 0.25 * pitch.abs());
-        }
-        (u, v)
-    }
-    #[inline]
-    fn source(&self, (u, v): (f32, f32)) -> Option<(f32, f32)> {
-        let ((wf, hf), (sw, sh), (sn, cs)) = (self.canvas, self.size, self.turn);
-        let (dx, dy) = ((u - self.layer.x) * wf, (v - self.layer.y) * hf);
-        let local = (
-            (cs * dx + sn * dy) / self.fit,
-            (-sn * dx + cs * dy) / self.fit,
-        );
-        let (lx, ly) = match &self.wrap {
-            Some(projection) => projection.source(local.0, local.1)?,
-            None => local,
-        };
-        let sx = (if self.layer.flip { -lx } else { lx }) + sw * 0.5;
-        let sy = ly + sh * 0.5;
-        (sx >= 0. && sy >= 0. && sx < sw && sy < sh).then_some((sx, sy))
-    }
-}
 
 impl Scene {
     pub fn dimensions(&self, limit: u32) -> Result<(u32, u32)> {
@@ -227,8 +184,14 @@ impl Scene {
         self.render_surface(root, w, h, draft, false)
     }
 
-    pub fn transparent(&self, root: &Path, w: u32, h: u32, ink: bool) -> Result<RgbaImage> {
+    /// Stencils and ink exports read white as blank paper, so the paper must stay unlit.
+    fn wall(&self) -> bool {
+        self.backdrop && !matches!(self.style.as_str(), "stencil" | "transfer")
+    }
+
+    pub fn transparent(&mut self, root: &Path, w: u32, h: u32, ink: bool) -> Result<RgbaImage> {
         let remove_paper = ink || matches!(self.style.as_str(), "transfer" | "stencil");
+        self.backdrop &= !remove_paper;
         let mut pixels = self.render_surface(root, w, h, false, !remove_paper)?;
         if remove_paper {
             for px in pixels.pixels_mut() {
@@ -260,6 +223,7 @@ impl Scene {
                     c.root == root
                         && c.layers == self.layers
                         && c.angle == self.angle
+                        && c.backdrop == self.backdrop
                         && c.image.dimensions() == (w, h)
                 }) {
                     let image = self.compose(root, w, h, true, false)?;
@@ -267,17 +231,17 @@ impl Scene {
                         root: root.to_owned(),
                         layers: self.layers.clone(),
                         angle: self.angle,
+                        backdrop: self.backdrop,
                         surface: self.surface(root, w, h)?,
                         image,
                     });
                 }
                 let cached = slot.as_ref().unwrap();
                 let mut result = cached.image.clone();
-                let shade = Shade::new(
-                    cached.surface.relief(w.max(h)),
-                    &self.lights,
-                    cached.surface.paper(&cached.image),
-                );
+                let shade =
+                    cached
+                        .surface
+                        .shade(&cached.image, w.max(h), &self.lights, self.wall());
                 self.finish(&mut result, shade.as_ref());
                 Ok(result)
             });
@@ -295,13 +259,9 @@ impl Scene {
         }
         let lit = self.lights.iter().any(Light::on);
         let surface = lit.then(|| self.surface(root, w, h)).transpose()?;
-        let shade = surface.as_ref().and_then(|surface| {
-            Shade::new(
-                surface.relief(w.max(h)),
-                &self.lights,
-                surface.paper(&output),
-            )
-        });
+        let shade = surface
+            .as_ref()
+            .and_then(|surface| surface.shade(&output, w.max(h), &self.lights, self.wall()));
         if self.style == "stencil" {
             self.outline(&mut output);
         } else if matches!(self.style.as_str(), "graphite" | "noir") {
@@ -454,9 +414,11 @@ impl Scene {
             } else {
                 None
             };
-            let local = surface.as_ref().and_then(|surface| {
-                Shade::new(surface.relief(w.max(h)), &layer.lights, surface.paper(&src))
-            });
+            let wall =
+                self.wall() && !layer.ink && matches!(layer.blend, crate::blend::Mode::Normal);
+            let local = surface
+                .as_ref()
+                .and_then(|surface| surface.shade(&src, w.max(h), &placement.lamps(), wall));
             if identity
                 && mask.is_none()
                 && layer.opacity == 1.
