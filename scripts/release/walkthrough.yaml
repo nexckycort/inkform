@@ -1,0 +1,144 @@
+appId: cc.evuo.inkform
+---
+- launchApp:
+    clearState: false
+    permissions:
+      photos: allow
+- extendedWaitUntil:
+    visible: Lighting · All
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 4000
+
+- tapOn: Studio
+- tapOn: New from gallery
+- extendedWaitUntil:
+    visible:
+      id: PXGGridLayout-Info
+    timeout: 20000
+- tapOn:
+    id: PXGGridLayout-Info
+    index: 0
+- extendedWaitUntil:
+    visible: Lighting · All
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 4000
+
+- tapOn: Backlight lighting
+- waitForAnimationToEnd:
+    timeout: 8000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+- tapOn: Split lighting
+- waitForAnimationToEnd:
+    timeout: 8000
+- swipe:
+    from:
+      id: lamp-1
+    direction: DOWN
+    duration: 1200
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn: Lilac
+- waitForAnimationToEnd:
+    timeout: 6000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+
+- tapOn:
+    id: tool-color
+- swipe:
+    from:
+      text: Temperature
+    direction: RIGHT
+    duration: 900
+- waitForAnimationToEnd:
+    timeout: 6000
+
+- tapOn:
+    id: tool-brush
+- tapOn: Mask
+- scrollUntilVisible:
+    element: AI cutout
+    timeout: 15000
+- tapOn: AI cutout
+- extendedWaitUntil:
+    notVisible: Finding the subject on this device…
+    timeout: 60000
+- waitForAnimationToEnd:
+    timeout: 6000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+
+- tapOn:
+    id: tool-style
+- tapOn: Stencil
+- waitForAnimationToEnd:
+    timeout: 8000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+- tapOn: Bold
+- waitForAnimationToEnd:
+    timeout: 8000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+- tapOn: Original
+- waitForAnimationToEnd:
+    timeout: 6000
+
+- tapOn: Studio
+- scrollUntilVisible:
+    element: 3D body preview
+- tapOn: 3D body preview
+- extendedWaitUntil:
+    visible: Drag to rotate
+    timeout: 60000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+- swipe:
+    start: 25%, 35%
+    end: 75%, 35%
+    duration: 1500
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+- tapOn: 360° sleeve
+- swipe:
+    start: 75%, 35%
+    end: 25%, 35%
+    duration: 1500
+- waitForAnimationToEnd:
+    timeout: 4000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
+- tapOn: Close
+
+- tapOn: Export
+- extendedWaitUntil:
+    visible: Export design
+    timeout: 10000
+- tapOn: Print PDF
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn: PNG image
+- scrollUntilVisible:
+    element: Share PNG
+- tapOn: Share PNG
+- waitForAnimationToEnd:
+    timeout: 10000

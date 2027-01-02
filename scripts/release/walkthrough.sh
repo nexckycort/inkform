@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Records a simulator. App Review asks for a physical device, so never present this video as one.
+set -euo pipefail
+
+app=$1
+out=$2
+root=$(cd "$(dirname "$0")/../.." && pwd)
+mkdir -p "$out"
+
+curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
+  https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
+echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
+unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+
+udid=$(bash "$root/scripts/release/find-simulator.sh" '^iPhone [0-9]+ Pro$')
+xcrun simctl boot "$udid"
+xcrun simctl bootstatus "$udid" -b
+xcrun simctl install "$udid" "$app"
+xcrun simctl addmedia "$udid" "$root/apps/mobile/assets/aurora.png"
+
+# Without job control, bash makes background commands ignore the SIGINT that ends the recording.
+set -m
+xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/simulator.mp4" &
+recorder=$!
+set +m
+status=0
+"$RUNNER_TEMP/maestro/bin/maestro" --device "$udid" test --debug-output "$out/debug" --flatten-debug-output \
+  "$root/scripts/release/walkthrough.yaml" || status=$?
+sleep 2
+kill -INT "$recorder"
+for _ in {1..30}; do
+  kill -0 "$recorder" 2>/dev/null || break
+  sleep 1
+done
+if kill -9 "$recorder" 2>/dev/null; then
+  echo "::error::The recording did not stop"
+  exit 1
+fi
+exit "$status"
