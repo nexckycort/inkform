@@ -1,0 +1,25 @@
+namespace ink
+
+// Rust embeds the three ONNX files in the library. Blood 0.0.30 has no way to embed a file, so the
+// host passes the folder that holds them.
+
+pub fn open_net(models: str, name: str) -> ink.nn.Model needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    ink.nn.Model.load(read_bytes("$models/$name.onnx")?)?
+}
+
+/// Runs a network and checks that its output has the expected shape and no broken numbers.
+pub fn infer(net: ink.nn.Model, move shape: Vec<u64>, move data: Vec<f32>, expect: [u64]) -> Vec<f32>
+    needs { std.tasks.Tasks } fails { Bad } {
+    let (got, out) = ink.nn.parts(net.run(ink.nn.Tensor.real(move shape, move data))?)?
+    let same = got.len() == expect.len()
+    for i in 0..umin(got.len(), expect.len()) { same = same && got[i] == expect[i] }
+    if !same || out.any({ v => !v.is_finite() }) { fail Bad { message: "Invalid network output" } }
+    out
+}
+
+/// Loads the weights for every estimate, like Rust: unpacked they hold about 100 MB.
+pub fn depth_map(models: str, move data: Vec<f32>, width: u64, height: u64) -> Vec<f32>
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let net = open_net(models, "depth-anything-v2-small")?
+    infer(net, [1, 3, height, width], move data, [1, height, width])?
+}

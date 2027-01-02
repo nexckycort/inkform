@@ -1,0 +1,231 @@
+namespace ink.nn
+
+// Matrix product with packed columns. Blood has no tensor runtime, and `blas.Ref` multiplies
+// without packing, fused operations or threads.
+
+/// Parts per thread. Phone and laptop cores differ in speed, so equal parts would wait for the slowest.
+pub const PARTS: u64 = 4
+const COLS: u64 = 16
+const DEPTH: u64 = 256
+const WIDE: u64 = 1536
+
+/// Where the right-hand columns come from.
+@derive(Copy)
+pub enum Columns {
+    Matrix { stride: u64 }
+    /// Every column is the window of an image under one output pixel.
+    Image { channels: u64, h: u64, w: u64, kh: u64, kw: u64, sy: u64, sx: u64, dy: u64, dx: u64, top: u64, left: u64, ow: u64 }
+}
+
+@overflow(wrap)
+priv fn pack_image(b: [f32], im: Columns, k0: u64, depth: u64, col: u64, cols: u64, mut out: [f32]) {
+    let .Image { channels: _, h, w, kh, kw, sy, sx, dy, dx, top, left, ow } = im else { return }
+    for k in 0..depth {
+        let q = k0 + k
+        let kx = q % kw
+        let ky = q / kw % kh
+        let plane = q / (kw * kh) * h * w
+        let p: u64 = 0
+        while p < cols {
+            let oy = (col + p) / ow
+            let ox = (col + p) % ow
+            let run = ink.umin(cols - p, ow - ox)
+            // Negative coordinates wrap to huge values, so one comparison covers both borders.
+            let y = oy * sy + ky * dy - top
+            let x = ox * sx + kx * dx - left
+            let o = k * COLS + p
+            if y >= h {
+                for i in 0..run { out[o + i] = 0.0 }
+            } else if sx == 1 && x < w && x + run <= w {
+                let from = plane + y * w + x
+                for i in 0..run { out[o + i] = b[from + i] }
+            } else {
+                for i in 0..run {
+                    let xi = x + i * sx
+                    out[o + i] = if xi < w { b[plane + y * w + xi] } else { 0.0 }
+                }
+            }
+            p += run
+        }
+    }
+}
+
+@overflow(wrap)
+priv fn pack(b: [f32], from: Columns, k0: u64, depth: u64, col: u64, cols: u64, mut out: [f32]) {
+    match from {
+        .Matrix { stride } => {
+            for k in 0..depth {
+                let at = (k0 + k) * stride + col
+                for i in 0..cols { out[k * COLS + i] = b[at + i] }
+            }
+        },
+        .Image { .. } => pack_image(b, from, k0, depth, col, cols, mut out),
+    }
+}
+
+@inline(always)
+priv fn bump(mut c: [f32], at: u64, v: simd<f32, 8>) {
+    std.simd.f32x8.store_slice(std.simd.f32x8.load_slice(c, at) + v, mut c, at)
+}
+
+/// Six rows by sixteen columns, which fills the sixteen vector registers of AVX2.
+@overflow(wrap)
+priv fn kernel6(a: [f32], a0: u64, lda: u64, b: [f32], depth: u64, mut c: [f32], c0: u64, ldc: u64) {
+    let z = std.simd.f32x8.splat(0.0)
+    let (l0, h0, l1, h1, l2, h2) = (z, z, z, z, z, z)
+    let (l3, h3, l4, h4, l5, h5) = (z, z, z, z, z, z)
+    let r0 = a[a0..a0 + depth]
+    let r1 = a[a0 + lda..a0 + lda + depth]
+    let r2 = a[a0 + 2 * lda..a0 + 2 * lda + depth]
+    let r3 = a[a0 + 3 * lda..a0 + 3 * lda + depth]
+    let r4 = a[a0 + 4 * lda..a0 + 4 * lda + depth]
+    let r5 = a[a0 + 5 * lda..a0 + 5 * lda + depth]
+    for k in 0..depth {
+        let lo = std.simd.f32x8.load_slice(b, k * COLS)
+        let hi = std.simd.f32x8.load_slice(b, k * COLS + 8)
+        let v0 = std.simd.f32x8.splat(r0[k])
+        l0 = std.simd.f32x8.fma(v0, lo, l0)
+        h0 = std.simd.f32x8.fma(v0, hi, h0)
+        let v1 = std.simd.f32x8.splat(r1[k])
+        l1 = std.simd.f32x8.fma(v1, lo, l1)
+        h1 = std.simd.f32x8.fma(v1, hi, h1)
+        let v2 = std.simd.f32x8.splat(r2[k])
+        l2 = std.simd.f32x8.fma(v2, lo, l2)
+        h2 = std.simd.f32x8.fma(v2, hi, h2)
+        let v3 = std.simd.f32x8.splat(r3[k])
+        l3 = std.simd.f32x8.fma(v3, lo, l3)
+        h3 = std.simd.f32x8.fma(v3, hi, h3)
+        let v4 = std.simd.f32x8.splat(r4[k])
+        l4 = std.simd.f32x8.fma(v4, lo, l4)
+        h4 = std.simd.f32x8.fma(v4, hi, h4)
+        let v5 = std.simd.f32x8.splat(r5[k])
+        l5 = std.simd.f32x8.fma(v5, lo, l5)
+        h5 = std.simd.f32x8.fma(v5, hi, h5)
+    }
+    bump(mut c, c0, l0)
+    bump(mut c, c0 + 8, h0)
+    bump(mut c, c0 + ldc, l1)
+    bump(mut c, c0 + ldc + 8, h1)
+    bump(mut c, c0 + 2 * ldc, l2)
+    bump(mut c, c0 + 2 * ldc + 8, h2)
+    bump(mut c, c0 + 3 * ldc, l3)
+    bump(mut c, c0 + 3 * ldc + 8, h3)
+    bump(mut c, c0 + 4 * ldc, l4)
+    bump(mut c, c0 + 4 * ldc + 8, h4)
+    bump(mut c, c0 + 5 * ldc, l5)
+    bump(mut c, c0 + 5 * ldc + 8, h5)
+}
+
+@overflow(wrap)
+priv fn kernel1(a: [f32], a0: u64, b: [f32], depth: u64, mut c: [f32], c0: u64) {
+    let lo = std.simd.f32x8.splat(0.0)
+    let hi = lo
+    let r = a[a0..a0 + depth]
+    for k in 0..depth {
+        let v = std.simd.f32x8.splat(r[k])
+        lo = std.simd.f32x8.fma(v, std.simd.f32x8.load_slice(b, k * COLS), lo)
+        hi = std.simd.f32x8.fma(v, std.simd.f32x8.load_slice(b, k * COLS + 8), hi)
+    }
+    bump(mut c, c0, lo)
+    bump(mut c, c0 + 8, hi)
+}
+
+/// Multiplies some rows by the packed columns and adds them to `c`.
+@overflow(wrap)
+priv fn rows(a: [f32], a0: u64, lda: u64, m: u64, packed: [f32], depth: u64, col: u64, cols: u64, mut c: [f32], ldc: u64) {
+    // The last rows join empty ones, because a narrower kernel leaves the processor waiting.
+    let spare: Vec<f32> = Vec.filled(if m % 6 > 1 { 6 * depth } else { 0 }, 0.0)
+    if m % 6 > 1 {
+        for r in 0..m % 6 {
+            for k in 0..depth { spare[r * depth + k] = a[a0 + (m - m % 6 + r) * lda + k] }
+        }
+    }
+    let p: u64 = 0
+    while p < cols {
+        let b = packed[p * depth..(p + COLS) * depth]
+        let whole = cols - p >= COLS
+        let i: u64 = 0
+        while i < m {
+            let n = ink.umin(m - i, 6)
+            let from = a0 + i * lda
+            if whole && n == 6 {
+                kernel6(a, from, lda, b, depth, mut c, i * ldc + col + p, ldc)
+            } else if whole && n == 1 {
+                kernel1(a, from, b, depth, mut c, i * ldc + col + p)
+            } else {
+                let edge: [f32; 96] = [0.0; 96]
+                if n == 6 { kernel6(a, from, lda, b, depth, mut edge, 0, COLS) } else if n == 1 { kernel1(a, from, b, depth, mut edge, 0) } else {
+                    kernel6(spare, 0, depth, b, depth, mut edge, 0, COLS)
+                }
+                let width = ink.umin(cols - p, COLS)
+                for r in 0..n {
+                    for x in 0..width { c[(i + r) * ldc + col + p + x] += edge[r * COLS + x] }
+                }
+            }
+            i += n
+        }
+        p += COLS
+    }
+}
+
+/// Size of each parallel part of `n` items, in whole units.
+pub fn share(n: u64, unit: u64) -> u64 needs { std.tasks.Tasks } {
+    ink.umax(n / (std.tasks.Tasks.width() * PARTS) / unit, 1) * unit
+}
+
+/// Adds `a * b` to `c`, where `a` is `m` rows by `depth` and `b` has `n` columns.
+pub fn gemm(a: [f32], m: u64, depth: u64, b: [f32], from: Columns, n: u64, mut c: [f32]) needs { std.tasks.Tasks } {
+    let small = m * n * depth < 65536
+    let col: u64 = 0
+    let packed: Vec<f32> = Vec.filled(ink.umin(ink.div_ceil(n, COLS) * COLS, WIDE) * ink.umin(depth, DEPTH), 0.0)
+    while col < n {
+        let cols = ink.umin(n - col, WIDE)
+        let panels = ink.div_ceil(cols, COLS)
+        let k: u64 = 0
+        while k < depth {
+            let d = ink.umin(depth - k, DEPTH)
+            let used = panels * COLS * d
+            if small {
+                for p in 0..panels {
+                    let o = p * COLS * d
+                    pack(b, from, k, d, col + p * COLS, ink.umin(cols - p * COLS, COLS), mut packed[o..o + COLS * d])
+                }
+                rows(a[k..], 0, depth, m, packed, d, col, cols, mut c, n)
+            } else {
+                let each = share(panels, 1)
+                std.tasks.par_for_chunks_mut(mut packed[0..used], each * COLS * d) { i, out =>
+                    for q in 0..out.len() / (COLS * d) {
+                        let p = i * each + q
+                        let o = q * COLS * d
+                        pack(b, from, k, d, col + p * COLS, ink.umin(cols - p * COLS, COLS), mut out[o..o + COLS * d])
+                    }
+                }
+                let ready = packed.view_of()[0..used]
+                let lines = share(m, 6)
+                std.tasks.par_for_chunks_mut(mut c[0..m * n], lines * n) { i, out =>
+                    rows(a[k..], i * lines * depth, depth, out.len() / n, ready, d, col, cols, mut out, n)
+                }
+            }
+            k += d
+        }
+        col += cols
+    }
+}
+
+test "packed product matches the plain sum" {
+    provide { std.tasks.PoolTasks } {
+        let a: Vec<f32> = Vec.from_fn(13 * 300, { i => (i % 7).to_f32() - 3.0 })
+        let b: Vec<f32> = Vec.from_fn(300 * 37, { i => (i % 5).to_f32() - 2.0 })
+        let c: Vec<f32> = Vec.filled(13 * 37, 0.0)
+        gemm(a, 13, 300, b, .Matrix { stride: 37 }, 37, mut c)
+        let wrong: u64 = 0
+        for i in 0..13u64 {
+            for j in 0..37u64 {
+                let sum: f32 = 0.0
+                for k in 0..300u64 { sum += a[i * 300 + k] * b[k * 37 + j] }
+                if (sum - c[i * 37 + j]).abs() > 0.01 { wrong += 1 }
+            }
+        }
+        assert wrong == 0
+    }
+}

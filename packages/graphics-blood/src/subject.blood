@@ -1,0 +1,142 @@
+namespace ink
+
+const CUT: u64 = 192
+const UNCLEAR: str = "No clear subject. Try removing the background by color or use the brush."
+const NO_CUTOUT: str = "Local cutout unavailable. Use the brush or remove the background by color."
+const SKIN: u64 = 256
+const CLASSES: u64 = 6
+const NO_SKIN: str = "Local skin detection unavailable. Use Auto skin mask or the brush."
+
+/// Flattens the guide over white and turns it into the tensor the network expects.
+priv fn subject_input(mut guide: Pix) -> Vec<f32> fails { Bad } {
+    let low: [u8; 3] = [255, 255, 255]
+    let high: [u8; 3] = [0, 0, 0]
+    for i in 0..CUT * CUT {
+        let p = rgba(guide.px, i)
+        for c in 0..3u64 {
+            p[c] = 255 - (((255 - p[c]).to_u32() * p[3].to_u32() + 127) / 255).to_u8()
+            low[c] = bmin(low[c], p[c])
+            high[c] = bmax(high[c], p[c])
+        }
+        put(mut guide.px, i, p)
+    }
+    if high[0] - low[0] < 8 && high[1] - low[1] < 8 && high[2] - low[2] < 8 { fail Bad { message: UNCLEAR } }
+    let peak = bmax(bmax(high[0], high[1]), high[2]).to_f32()
+    let means: [f32; 3] = [0.485, 0.456, 0.406]
+    let deviations: [f32; 3] = [0.229, 0.224, 0.225]
+    let out = Vec.with_capacity<f32>(3 * CUT * CUT)
+    for c in 0..3u64 {
+        for i in 0..CUT * CUT { out.push((guide.px[i * 4 + c].to_f32() / peak - means[c]) / deviations[c]) }
+    }
+    out
+}
+
+priv fn predict(mut e: Engine, move data: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    if e.subjects.is_none() { e.subjects = .Some(open_net(e.models, "u2netp") catch { _ => fail Bad { message: NO_CUTOUT } }) }
+    let .Some(net) = e.subjects else { fail Bad { message: NO_CUTOUT } }
+    let scores = infer(net, [1, 3, CUT, CUT], move data, [1, 1, CUT, CUT]) catch { _ => fail Bad { message: NO_CUTOUT } }
+    let low: f32 = 1.0
+    let high: f32 = 0.0
+    for s in scores {
+        low = fmin(low, s)
+        high = fmax(high, s)
+    }
+    if high - low < 0.35 { fail Bad { message: UNCLEAR } }
+    for s in mut scores { s = (s - low) / (high - low) }
+    scores
+}
+
+/// Joint bilateral interpolation favors samples on the same side of a color edge.
+priv fn matte(guide: Pix, scores: [f32], x: f32, y: f32, pixel: [u8; 4]) -> u8 {
+    let edge = guide.w
+    let cx = x.round().to_u64()
+    let cy = y.round().to_u64()
+    let sum: f32 = 0.0
+    let total: f32 = 0.0
+    let color: [f32; 3] = [0.0, 0.0, 0.0]
+    for c in 0..3u64 { color[c] = 255.0 - (255.0 - pixel[c].to_f32()) * pixel[3].to_f32() / 255.0 }
+    for v in sub0(cy, 1)..umin(cy + 1, edge - 1) + 1 {
+        for u in sub0(cx, 1)..umin(cx + 1, edge - 1) + 1 {
+            let p = guide.at(u, v)
+            let diff: f32 = 0.0
+            for c in 0..3u64 { diff += square(color[c] - p[c].to_f32()) }
+            let spatial = square(x - u.to_f32()) + square(y - v.to_f32())
+            let weight = 1.0 / (square(0.25 + spatial) * (1800.0 + diff))
+            total += weight
+            sum += weight * scores[v * edge + u]
+        }
+    }
+    let value = 0.9 * sum / total + 0.1 * scores[cy * edge + cx]
+    ((value - 0.08) * (255.0 / 0.84)).round().to_u8()
+}
+
+/// Lowers a mask to the main subject of an image and tells whether it changed.
+pub fn isolate(mut e: Engine, source: Pix, mut mask: Gray) -> bool needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let guide = source.resize(CUT, CUT, .Triangle)
+    let data = subject_input(mut guide)?
+    let scores = predict(mut e, move data)?
+    let sx = CUT.to_f32() / source.w.to_f32()
+    let sy = CUT.to_f32() / source.h.to_f32()
+    let visible: u64 = 0
+    let kept: u64 = 0
+    let changed = false
+    for y in 0..source.h {
+        for x in 0..source.w {
+            let i = y * source.w + x
+            let p = rgba(source.px, i)
+            let old = mask.px[i]
+            if old == 0 || p[3] == 0 { continue }
+            let alpha = matte(guide, scores, (x.to_f32() + 0.5) * sx - 0.5, (y.to_f32() + 0.5) * sy - 0.5, p)
+            visible += old.to_u64() * p[3].to_u64()
+            changed = changed || alpha < old
+            mask.px[i] = bmin(alpha, old)
+            kept += mask.px[i].to_u64() * p[3].to_u64()
+        }
+    }
+    if kept == 0 || kept * 1000 < visible { fail Bad { message: UNCLEAR } }
+    changed
+}
+
+priv fn skin_scores(mut e: Engine, guide: Pix) -> Vec<f32> needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    if e.people.is_none() { e.people = .Some(open_net(e.models, "skin") catch { _ => fail Bad { message: NO_SKIN } }) }
+    let .Some(net) = e.people else { fail Bad { message: NO_SKIN } }
+    let data = Vec.with_capacity<f32>(3 * SKIN * SKIN)
+    for i in 0..SKIN * SKIN {
+        for c in 0..3u64 { data.push(guide.px[i * 4 + c].to_f32() / 127.5 - 1.0) }
+    }
+    let logits = infer(net, [1, SKIN, SKIN, 3], move data, [1, SKIN, SKIN, CLASSES]) catch { _ => fail Bad { message: NO_SKIN } }
+    let out = Vec.with_capacity<f32>(SKIN * SKIN)
+    for i in 0..SKIN * SKIN {
+        let peak = std.f32.MIN
+        for k in 0..CLASSES { peak = fmax(peak, logits[i * CLASSES + k]) }
+        let weights: [f32; 6] = [0.0; 6]
+        let sum: f32 = 0.0
+        for k in 0..CLASSES {
+            weights[k] = (logits[i * CLASSES + k] - peak).exp()
+            sum += weights[k]
+        }
+        out.push((weights[2] + weights[3]) / sum)
+    }
+    out
+}
+
+/// A mask of the bare skin in a photo.
+pub fn skin_of(mut e: Engine, photo: Pix) -> Gray needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let guide = photo.resize(SKIN, SKIN, .Triangle)
+    let scores = skin_scores(mut e, guide)?
+    let sure: u64 = 0
+    for s in scores { if s > 0.5 { sure += 1 } }
+    if sure * 200 < scores.len() { fail Bad { message: "No bare skin found. Try a closer, well-lit photo." } }
+    let edge = SKIN.to_f32()
+    let sx = edge / photo.w.to_f32()
+    let sy = edge / photo.h.to_f32()
+    let out = Gray.filled(photo.w, photo.h, 0)
+    for y in 0..photo.h {
+        let v = clampf((y.to_f32() + 0.5) * sy - 0.5, 0.0, edge - 1.0)
+        for x in 0..photo.w {
+            let u = clampf((x.to_f32() + 0.5) * sx - 0.5, 0.0, edge - 1.0)
+            out.px[y * photo.w + x] = matte(guide, scores, u, v, photo.at(x, y))
+        }
+    }
+    out
+}

@@ -1,0 +1,152 @@
+namespace ink
+
+/// A project folder with its own engine.
+pub struct Lab { e: Engine, root: str }
+
+pub const ASSETS: str = "../../apps/mobile/assets"
+pub const MODELS: str = "../graphics-rs/models"
+
+/// Services for tests that only need their own files.
+pub layer Bench = { std.sys.MemFs, std.sys.Clock.Live, std.tasks.PoolTasks }
+
+pub fn Lab.new() -> Lab needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let root = "/tmp/inkform-blood-${new_id()}"
+    make_dir(root)?
+    Lab { e: Engine.new(MODELS), root }
+}
+
+pub fn Lab.close(l: Lab) needs { std.sys.Fs } {
+    std.sys.Fs.remove_tree(l.root) catch { _ => () }
+}
+
+pub fn Lab.put(l: Lab, p: Pix) -> str needs { std.sys.Fs, std.sys.Clock } fails { Bad } { store(l.root, p)? }
+
+pub fn Lab.open(l: Lab, name: str) -> Pix needs { std.sys.Fs } fails { Bad } { open_pix("${l.root}/$name")? }
+
+/// Runs a command whose other fields are in `body`.
+pub fn Lab.call(mut l: Lab, op: str, body: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let root = l.root.clone()
+    l.e.command(root, with(body, "op", jstr(op)).encode())?
+}
+
+/// Runs a command on a scene and opens the file it writes.
+pub fn Lab.export(mut l: Lab, scene: std.json.Value) -> Pix
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = l.call("export", on(scene))?
+    open_pix(text(out, "path")?)?
+}
+
+pub fn Lab.export_bytes(mut l: Lab, scene: std.json.Value, print: std.json.Value) -> Vec<u8>
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = l.call("export", with(on(scene), "print", print))?
+    read_bytes(text(out, "path")?)?
+}
+
+pub fn Lab.view(mut l: Lab, scene: std.json.Value, w: u64, h: u64, draft: bool) -> Pix
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = Pix.new(w, h)
+    let root = l.root.clone()
+    let req = Obj.new().put("scene", scene.clone()).int("w", w).int("h", h).flag("draft", draft).done()
+    l.e.preview(root, req.encode(), mut out.px)?
+    out
+}
+
+pub fn Lab.render(mut l: Lab, scene: std.json.Value, w: u64, h: u64, draft: bool) -> Pix
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let root = l.root.clone()
+    Scene.parse(scene)?.render(mut l.e, root, w, h, draft)?
+}
+
+pub fn Lab.files(l: Lab) -> u64 needs { std.sys.Fs } { count_files(l.root) }
+
+pub fn count_files(dir: str) -> u64 needs { std.sys.Fs } {
+    let list = std.sys.Fs.list(dir) catch { _ => return 0 }
+    list.len()
+}
+
+pub fn on(scene: std.json.Value) -> std.json.Value { Obj.new().put("scene", scene.clone()).done() }
+
+pub fn layer_json(file: str) -> std.json.Value {
+    Obj.new().text("file", file).num("x", 0.0).num("y", 0.0).num("scale", 1.0).num("rotation", 0.0).num("opacity", 1.0).flag("visible", true).done()
+}
+
+pub fn scene_json(w: u64, h: u64, move layers: Vec<std.json.Value>) -> std.json.Value {
+    Obj.new().int("width", w).int("height", h).put("angle", jnums([0.0, 0.0])).text("style", "original")
+        .num("contrast", 0.0).put("lights", jlist([])).put("layers", jlist(move layers)).done()
+}
+
+pub fn one(file: str, w: u64, h: u64) -> std.json.Value { scene_json(w, h, [layer_json(file)]) }
+
+/// A copy with the value at a path such as `layers/0/file` replaced or added.
+pub fn edit(v: std.json.Value, path: str, x: std.json.Value) -> std.json.Value {
+    let parts = path.split("/")
+    edit_step(v, parts, 0, x)
+}
+
+priv fn edit_step(v: std.json.Value, parts: [str], at: u64, x: std.json.Value) -> std.json.Value {
+    if at == parts.len() { return x.clone() }
+    if v.is_array() {
+        let index = std.num.parse_u64(parts[at]) ?? 0
+        let out: Vec<std.json.Value> = []
+        for i in 0..v.len() {
+            if v.at_view(i) is .Some(item) { out.push(if i == index { edit_step(item, parts, at + 1, x) } else { item.to_owned() }) }
+        }
+        return jlist(move out)
+    }
+    let inner = match v.get_view(parts[at]) {
+        .Some(found) => edit_step(found, parts, at + 1, x),
+        .None => x.clone(),
+    }
+    with(v, parts[at], inner)
+}
+
+/// The value at a path. Null when it is absent.
+pub fn dig(v: std.json.Value, path: str) -> std.json.Value {
+    let now = v.clone()
+    for key in path.split("/") {
+        let next: std.json.Value = if now.is_array() {
+            match now.at_view(std.num.parse_u64(key) ?? 0) { .Some(x) => x.to_owned(), .None => .Null }
+        } else {
+            match now.get_view(key) { .Some(x) => x.to_owned(), .None => .Null }
+        }
+        now = move next
+    }
+    now
+}
+
+pub fn same(a: std.json.Value, b: std.json.Value) -> bool { canonical(a) == canonical(b) }
+
+pub fn draw(w: u64, h: u64, f: (u64, u64) -> [u8; 4]) -> Pix {
+    let out = Pix.new(w, h)
+    for y in 0..h {
+        for x in 0..w { out.set(x, y, f(x, y)) }
+    }
+    out
+}
+
+pub fn shape_of(w: u64, h: u64, f: (u64, u64) -> bool) -> Gray {
+    let out = Gray.filled(w, h, 0)
+    for y in 0..h {
+        for x in 0..w { if f(x, y) { out.px[y * w + x] = 255 } }
+    }
+    out
+}
+
+pub fn gray4(v: u8) -> [u8; 4] { [v, v, v, 255] }
+
+pub fn within(v: u64, lo: u64, hi: u64) -> bool { v >= lo && v < hi }
+
+pub fn near(a: f32, b: f32, gap: f32) -> bool { (a - b).abs() < gap }
+
+/// Times `word` occurs in a file.
+pub fn hits(data: [u8], word: str) -> u64 {
+    let w = std.bytes.of_str(word)
+    let n = 0
+    for i in 0..sub0(data.len() + 1, w.len()) {
+        if data[i] == w[0] && data[i..i + w.len()] == w { n += 1 }
+    }
+    n
+}
+
+pub fn jint(v: u64) -> std.json.Value { std.json.Value.from_u64(v) }

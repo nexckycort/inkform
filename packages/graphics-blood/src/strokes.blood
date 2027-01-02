@@ -1,0 +1,114 @@
+namespace ink
+
+// Preserve junctions and endpoints while stripping one boundary at a time.
+priv fn removable(ink: [u8], i: u64, w: u64, first: bool) -> bool {
+    let n = ink[i - w] != 0
+    let ne = ink[i - w + 1] != 0
+    let e = ink[i + 1] != 0
+    let se = ink[i + w + 1] != 0
+    let s = ink[i + w] != 0
+    let sw = ink[i + w - 1] != 0
+    let west = ink[i - 1] != 0
+    let nw = ink[i - w - 1] != 0
+    let p: [bool; 8] = [n, ne, e, se, s, sw, west, nw]
+    let count: u64 = 0
+    let turns: u64 = 0
+    for k in 0..8u64 {
+        if p[k] { count += 1 } else if p[(k + 1) % 8] { turns += 1 }
+    }
+    if count < 2 || count > 6 || turns != 1 { return false }
+    let preserve = if first { e && s && (n || west) } else { west && n && (e || s) }
+    !preserve
+}
+
+priv fn thin(mut ink: [u8], w: u64, h: u64) {
+    if w < 3 || h < 3 { return }
+    for _ in 0..12u64 {
+        let changed = false
+        for pass in 0..2u64 {
+            for y in 1..h - 1 {
+                for i in y * w + 1..(y + 1) * w - 1 {
+                    if ink[i] != 0 && removable(ink, i, w, pass == 0) {
+                        ink[i] = 1
+                        changed = true
+                    }
+                }
+            }
+            for i in 0..ink.len() {
+                if ink[i] == 1 { ink[i] = 0 }
+            }
+        }
+        if !changed { break }
+    }
+}
+
+const STEPS_X: [i64; 8] = [1, 0, -1, 0, 1, -1, 1, -1]
+const STEPS_Y: [i64; 8] = [0, 1, 0, -1, 1, 1, -1, -1]
+
+/// Follows each centerline and keeps the parts that belong to a mark.
+priv fn dash(mut ink: [u8], w: u64, h: u64, mark: f32, gap: f32) {
+    for start in 0..ink.len() {
+        if ink[start] != 255 { continue }
+        let i = start
+        let distance: f32 = 0.0
+        let hx: i64 = 0
+        let hy: i64 = 0
+        while true {
+            ink[i] = if distance < mark { 128 } else { 0 }
+            let x = (i % w).to_i64()
+            let y = (i / w).to_i64()
+            let next = ink.len()
+            let dir: u64 = 0
+            let best = std.i64.MIN
+            for k in 0..8u64 {
+                let dx = STEPS_X[k]
+                let dy = STEPS_Y[k]
+                let a = x + dx
+                let b = y + dy
+                if a < 0 || b < 0 || a >= w.to_i64() || b >= h.to_i64() { continue }
+                let j = b.to_u64() * w + a.to_u64()
+                if ink[j] != 255 { continue }
+                let score = 4 * (dx * hx + dy * hy) - dx * dx - dy * dy
+                if score > best {
+                    next = j
+                    dir = k
+                    best = score
+                }
+            }
+            if next == ink.len() { break }
+            i = next
+            hx = STEPS_X[dir]
+            hy = STEPS_Y[dir]
+            distance += if dir >= 4 { 1.414_213_56 } else { 1.0 }
+            if distance >= mark + gap { distance = 0.0 }
+        }
+    }
+    for i in 0..ink.len() {
+        if ink[i] != 0 { ink[i] = 255 }
+    }
+}
+
+pub fn trace_lines(mut ink: [u8], w: u64, h: u64, pattern: Pattern, spacing: f32, spread: f32) {
+    for i in 0..ink.len() { ink[i] = if ink[i] >= 128 { 255 } else { 0 } }
+    thin(mut ink, w, h)
+    if pattern is .Solid { return }
+    let gap = 2.0 * spread + fmax(umax(w, h).to_f32() * (0.002 + spacing * 0.009), 2.0)
+    dash(mut ink, w, h, if pattern is .Dot { 1.0 } else { 1.6 * gap }, gap)
+}
+
+priv fn widen(mut ink: [u8], mut sum: [u32], start: u64, length: u64, stride: u64, before: u64, after: u64) {
+    for i in 0..length { sum[i + 1] = sum[i] + (if ink[start + i * stride] > 0 { 1 } else { 0 }) }
+    for i in 0..length {
+        let filled = sum[umin(i + after + 1, length)] > sum[sub0(i, before)]
+        ink[start + i * stride] = if filled { 255 } else { 0 }
+    }
+}
+
+pub fn calibrate_lines(mut ink: [u8], w: u64, h: u64, diameter: u64) {
+    if diameter <= 1 { return }
+    let before = (diameter - 1) / 2
+    let after = diameter / 2
+    let sum: Vec<u32> = Vec.filled(umax(w, h) + 1, 0)
+    for y in 0..h { widen(mut ink, mut sum, y * w, w, 1, before, after) }
+    for x in 0..w { widen(mut ink, mut sum, x, h, w, before, after) }
+}

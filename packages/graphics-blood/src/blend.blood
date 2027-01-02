@@ -1,0 +1,46 @@
+namespace ink
+
+@derive(Copy, Eq)
+pub enum Mode { Normal, Multiply, Screen, Overlay, SoftLight, Darken, Lighten }
+
+pub fn Mode.parse(s: str) -> Option<Mode> {
+    match s {
+        "Normal" => .Some(.Normal),
+        "Multiply" => .Some(.Multiply),
+        "Screen" => .Some(.Screen),
+        "Overlay" => .Some(.Overlay),
+        "Soft light" => .Some(.SoftLight),
+        "Darken" => .Some(.Darken),
+        "Lighten" => .Some(.Lighten),
+        _ => .None,
+    }
+}
+
+@inline(always)
+pub fn Mode.apply(m: Mode, b: f32, s: f32) -> f32 {
+    match m {
+        .Normal => s,
+        .Multiply => s * b / 255.0,
+        .Screen => 255.0 - (255.0 - s) * (255.0 - b) / 255.0,
+        .Overlay => if b <= 127.5 {
+            2.0 * s * b / 255.0
+        } else {
+            255.0 - 2.0 * (255.0 - b) * (255.0 - s) / 255.0
+        },
+        .Darken => fmin(s, b),
+        .Lighten => fmax(s, b),
+        .SoftLight => {
+            let x = b / 255.0
+            let t = 2.0 * s / 255.0 - 1.0
+            let d = if x <= 0.25 { ((16.0 * x - 12.0) * x + 4.0) * x } else { x.sqrt() }
+            b + 255.0 * t * (if t <= 0.0 { x * (1.0 - x) } else { d - x })
+        },
+    }
+}
+
+test "blend endpoints" {
+    assert Mode.Screen.apply(13.0, 255.0) == 255.0
+    assert Mode.Multiply.apply(13.0, 255.0) == 13.0
+    assert Mode.Overlay.apply(255.0, 0.0) == 255.0
+    assert Mode.SoftLight.apply(127.0, 127.5) == 127.0
+}

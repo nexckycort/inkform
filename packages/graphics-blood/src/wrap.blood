@@ -1,0 +1,179 @@
+namespace ink
+
+@derive(Copy, Eq)
+pub struct Wrap {
+    curve: f32 = 0.0
+    taper: f32 = 0.0
+    bend: f32 = 0.0
+    dome: f32 = 0.0
+    joint: f32 = 0.0
+    pivot: f32 = 0.0
+    texture: f32 = 0.0
+    age: f32 = 0.0
+    occlusion: f32 = 0.0
+    skin: f32 = 0.0
+    cover: f32 = 0.0
+    mesh: Option<[[f32; 2]; 9]> = .None
+}
+
+pub fn Wrap.parse(v: std.json.Value) -> Wrap fails { Bad } {
+    let mesh: Option<[[f32; 2]; 9]> = .None
+    if field(v, "mesh") is .Some(m) {
+        if !m.is_array() || m.len() != 9 { fail Bad { message: "Invalid anatomical wrap" } }
+        let pins: [[f32; 2]; 9] = [[0.0, 0.0]; 9]
+        for i in 0..9u64 {
+            if m.at_view(i) is .Some(x) {
+                let f = floats(x, "mesh", 2)?
+                pins[i] = [f[0], f[1]]
+            }
+        }
+        mesh = .Some(pins)
+    }
+    Wrap {
+        curve: num(v, "curve")?,
+        taper: num(v, "taper")?,
+        bend: num(v, "bend")?,
+        dome: num(v, "dome")?,
+        joint: num_or(v, "joint", 0.0)?,
+        pivot: num_or(v, "pivot", 0.0)?,
+        texture: num_or(v, "texture", 0.0)?,
+        age: num_or(v, "age", 0.0)?,
+        occlusion: num_or(v, "occlusion", 0.0)?,
+        skin: num_or(v, "skin", 0.0)?,
+        cover: num_or(v, "cover", 0.0)?,
+        mesh,
+    }
+}
+
+/// Optional adjustments are left out at zero, as older project files have them.
+pub fn Wrap.to_json(w: Wrap) -> std.json.Value {
+    let o = Obj.new().num("curve", w.curve).num("taper", w.taper).num("bend", w.bend).num("dome", w.dome)
+    let names: [str; 7] = ["joint", "pivot", "texture", "age", "occlusion", "skin", "cover"]
+    let values: [f32; 7] = [w.joint, w.pivot, w.texture, w.age, w.occlusion, w.skin, w.cover]
+    for i in 0..7u64 {
+        if values[i] != 0.0 { o = Obj.num(move o, names[i], values[i]) }
+    }
+    if w.mesh is .Some(pins) {
+        let list: Vec<std.json.Value> = []
+        for p in pins { list.push(jnums(p)) }
+        o = Obj.put(move o, "mesh", jlist(move list))
+    }
+    Obj.done(move o)
+}
+
+pub fn Wrap.validate(w: Wrap) fails { Bad } {
+    let ok = true
+    let positive: [f32; 7] = [w.curve, w.dome, w.texture, w.age, w.occlusion, w.skin, w.cover]
+    for x in positive { ok = ok && unit(x) }
+    let signed: [f32; 4] = [w.taper, w.bend, w.joint, w.pivot]
+    for x in signed { ok = ok && x >= -1.0 && x <= 1.0 }
+    if w.mesh is .Some(pins) {
+        for p in pins { ok = ok && p[0] >= -1.0 && p[0] <= 1.0 && p[1] >= -1.0 && p[1] <= 1.0 }
+    }
+    if !ok { fail Bad { message: "Invalid anatomical wrap" } }
+}
+
+pub fn Wrap.width_factor(w: Wrap) -> f32 {
+    let angle = w.curve * 1.46
+    if angle < 0.0001 { 1.0 } else { angle.sin() / angle }
+}
+
+const ARC_STEPS: u64 = 1024
+
+pub struct Projection {
+    shape: Wrap
+    half: [f32; 2]
+    inverse: [f32; 2]
+    arc: Vec<f32>
+    extent: f32
+    slope: f32
+    bound: f32
+    mesh: Option<Mesh>
+}
+
+pub fn Wrap.projection(s: Wrap, w: f32, h: f32) -> Option<Projection> {
+    if s.curve == 0.0 && s.taper == 0.0 && s.bend == 0.0 && s.dome == 0.0 && s.joint == 0.0 && s.mesh.is_none() {
+        return .None
+    }
+    let angle = s.curve * 1.46
+    let arc: Vec<f32> = []
+    if angle >= 0.0001 {
+        let limit = angle.sin()
+        for i in 0..ARC_STEPS + 1 {
+            arc.push((i.to_f32() / ARC_STEPS.to_f32() * limit).asin() / angle)
+        }
+    }
+    let mesh: Option<Mesh> = .None
+    if s.mesh is .Some(pins) { mesh = .Some(Mesh.new(pins)) }
+    .Some(Projection {
+        shape: s,
+        half: [w * 0.5, h * 0.5],
+        inverse: [2.0 / w, 2.0 / h],
+        arc: move arc,
+        extent: s.width_factor(),
+        slope: angle.cos(),
+        bound: if s.mesh.is_some() { 1.0 + PIN_SHIFT } else { 1.0 },
+        mesh: move mesh,
+    })
+}
+
+@inline(always)
+priv fn section(s: Wrap, v: f32) -> [f32; 2] {
+    [
+        (1.0 - 0.45 * s.taper * v) * (1.0 - 0.35 * s.dome * v * v),
+        0.56 * s.bend * v * v + 0.85 * s.joint * fmax(v - s.pivot * 0.75, 0.0),
+    ]
+}
+
+/// Maps a point of the canvas, in design pixels from the center, back to the flat design.
+@inline
+pub fn Projection.source(p: Projection, x: f32, y: f32) -> Option<[f32; 2]> {
+    let v = y * p.inverse[1]
+    if v.abs() > p.bound { return .None }
+    let s = section(p.shape, v)
+    let projected = (x * p.inverse[0] - s[1]) / s[0]
+    let far = projected.abs()
+    if far > p.extent + p.slope * (p.bound - 1.0) { return .None }
+    let u = if p.arc.len() == 0 {
+        projected
+    } else if far > p.extent {
+        (1.0 + (far - p.extent) / p.slope).copysign(projected)
+    } else {
+        let t = far * (ARC_STEPS.to_f32() / p.extent)
+        let i = umin(t.to_u64(), ARC_STEPS - 1)
+        let a = p.arc[i]
+        (a + (p.arc[i + 1] - a) * (t - i.to_f32())).copysign(projected)
+    }
+    let flat = v / (1.0 - 0.30 * p.shape.dome * u * u)
+    if flat.abs() > p.bound { return .None }
+    match p.mesh {
+        .Some(m) => match m.source([u, flat]) {
+            .Some(q) => .Some([q[0] * p.half[0], q[1] * p.half[1]]),
+            .None => .None,
+        },
+        .None => .Some([u * p.half[0], flat * p.half[1]]),
+    }
+}
+
+pub fn Projection.destination(p: Projection, sx: f32, sy: f32) -> Option<[f32; 2]> {
+    let q: [f32; 2] = [sx * p.inverse[0], sy * p.inverse[1]]
+    if q[0].abs() > 1.0 || q[1].abs() > 1.0 { return .None }
+    if p.mesh is .Some(m) {
+        match m.destination(q) {
+            .Some(r) => { q = r },
+            .None => return .None,
+        }
+    }
+    let u = q[0]
+    let angle = p.shape.curve * 1.46
+    let projected = if p.arc.len() == 0 {
+        u
+    } else if u.abs() > 1.0 {
+        (p.extent + (u.abs() - 1.0) * p.slope).copysign(u)
+    } else {
+        (u * angle).sin() / angle
+    }
+    let y = q[1] * (1.0 - 0.30 * p.shape.dome * u * u)
+    let s = section(p.shape, y)
+    .Some([(projected * s[0] + s[1]) * p.half[0], y * p.half[1]])
+}

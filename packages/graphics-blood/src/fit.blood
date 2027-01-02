@@ -1,0 +1,184 @@
+namespace ink
+
+// Finds the limb below a design by looking for parallel contours around it.
+
+@derive(Copy)
+priv struct Axis { origin: [f32; 2], cos: f32, sin: f32 }
+
+@derive(Copy)
+priv struct Cross { offset: f32, span: f32 }
+
+@inline
+priv fn Axis.point(a: Axis, x: f32, y: f32) -> [f32; 2] {
+    [a.origin[0] + a.cos * x - a.sin * y, a.origin[1] + a.sin * x + a.cos * y]
+}
+
+@inline
+priv fn pick(photo: Pix, p: [f32; 2]) -> Option<[u8; 4]> {
+    let x = p[0].to_u64()
+    let y = p[1].to_u64()
+    if x >= photo.w || y >= photo.h { return .None }
+    .Some(photo.at(x, y))
+}
+
+@inline
+priv fn Axis.sample(a: Axis, photo: Pix, d: f32, y: f32) -> Option<[u8; 4]> {
+    let p = a.point(d, y)
+    if p[0] < 0.0 || p[1] < 0.0 { return .None }
+    pick(photo, p)
+}
+
+/// Distance to the strongest contour on one side.
+priv fn Axis.reach(a: Axis, photo: Pix, y: f32, sign: f32) -> Option<f32> {
+    let prev = a.sample(photo, 0.0, y)?
+    let score: i32 = 0
+    let best: Option<f32> = .None
+    for d in 1..umax(photo.w, photo.h) {
+        let .Some(next) = a.sample(photo, sign * d.to_f32(), y) else { break }
+        if d >= 5 {
+            let delta: i32 = 0
+            let exposure: i32 = 0
+            for i in 0..3u64 {
+                delta += (prev[i].to_i32() - next[i].to_i32()).abs()
+                exposure += prev[i].to_i32() + next[i].to_i32()
+            }
+            let limit = if exposure / 6 < 42 { 42 } else if exposure / 6 > 82 { 82 } else { exposure / 6 }
+            if delta > score && delta > limit {
+                score = delta
+                best = .Some(d.to_f32() - 2.0)
+            }
+            if score > 130 && best is .Some(edge) {
+                if d.to_f32() > edge + 5.0 { break }
+            }
+        }
+        if d >= 4 { prev = a.sample(photo, sign * (d - 3).to_f32(), y)? }
+    }
+    best
+}
+
+priv fn Axis.section(a: Axis, photo: Pix, y: f32) -> Option<Cross> {
+    let left = a.reach(photo, y, -1.0)?
+    let right = a.reach(photo, y, 1.0)?
+    let width = left + right
+    if width < 14.0 || fmin(left, right) < width * 0.12 { return .None }
+    .Some(Cross { offset: (right - left) * 0.5, span: width })
+}
+
+priv fn Axis.skin_support(a: Axis, photo: Pix, width: f32) -> bool {
+    let matches: u64 = 0
+    let contours: u64 = 0
+    for step in -3..4i64 {
+        let y = step.to_f32() * width * 0.25
+        let .Some(c) = a.section(photo, y) else { continue }
+        let ratio = c.span / width
+        if c.offset.abs() > width * 0.32 || ratio < 0.51 || ratio > 1.56 { continue }
+        contours += 1
+        let row: u64 = 0
+        for across in -2..3i64 {
+            if pick(photo, a.point(c.offset + across.to_f32() * c.span * 0.14, y)) is .Some(p) {
+                if is_skin(p) { row += 1 }
+            }
+        }
+        if row >= 3 { matches += 1 }
+    }
+    contours >= 6 && matches >= 5
+}
+
+priv fn Axis.tone_at(a: Axis, photo: Pix, c: Cross, u: f32, y: f32) -> Option<f32> {
+    let p = pick(photo, a.point(c.offset + u * c.span, y))?
+    if !is_skin(p) { return .None }
+    .Some(0.299 * p[0].to_f32() + 0.587 * p[1].to_f32() + 0.114 * p[2].to_f32())
+}
+
+/// Opposing samples cancel a linear lighting gradient. The median across sections keeps a single
+/// tattoo or highlight from driving the fit.
+priv fn Axis.curvature(a: Axis, photo: Pix, width: f32) -> Option<f32> {
+    let relief: Vec<f32> = []
+    for row in -3..4i64 {
+        let y = row.to_f32() * width * 0.15
+        let .Some(c) = a.section(photo, y) else { continue }
+        let .Some(left) = a.tone_at(photo, c, -0.4, y) else { continue }
+        let .Some(mid) = a.tone_at(photo, c, 0.0, y) else { continue }
+        let .Some(right) = a.tone_at(photo, c, 0.4, y) else { continue }
+        let falloff = 1.0 - (left + right) / (2.0 * fmax(mid, 1.0))
+        if falloff >= 0.025 && falloff < 0.48 && (left - right).abs() < mid * 0.45 { relief.push(falloff) }
+    }
+    if relief.len() < 4 { return .None }
+    std.slice.sort_f32(mut relief)
+    .Some(fmin(0.55 + relief[relief.len() / 2] * 1.45, 1.0))
+}
+
+@derive(Copy)
+priv struct Limb { axis: Axis, width: f32, angle: f32 }
+
+priv fn detect(photo: Pix, origin: [f32; 2], rotation: f32) -> Option<Limb> {
+    let result: Option<Limb> = .None
+    let best = std.f32.MAX
+    for i in -18..18i64 {
+        let angle = rotation + 5.0 * i.to_f32()
+        let (sin, cos) = radians(angle).sin_cos()
+        let axis = Axis { origin, cos, sin }
+        let .Some(mid) = axis.section(photo, 0.0) else { continue }
+        let width = mid.span
+        let half = fmin(width * 0.48, umax(photo.w, photo.h).to_f32() * 0.18)
+        let .Some(a) = axis.section(photo, -half) else { continue }
+        let .Some(b) = axis.section(photo, half) else { continue }
+        let variation = (a.span + b.span - 2.0 * width).abs()
+        if variation > width * 0.52 || (a.span - b.span).abs() > width * 0.85 || (a.offset - b.offset).abs() > half { continue }
+        let score = width + 2.0 * (a.offset - b.offset).abs() + variation + 0.2 * mid.offset.abs()
+        let centered = Axis { origin: axis.point(mid.offset, 0.0), cos, sin }
+        if score < best && centered.skin_support(photo, width) {
+            best = score
+            result = .Some(Limb { axis: centered, width, angle })
+        }
+    }
+    result
+}
+
+priv fn locate_limb(photo: Pix, origin: [f32; 2], rotation: f32) -> Option<Limb> {
+    if detect(photo, origin, rotation) is .Some(l) { return .Some(l) }
+    let map = SkinMap.detect(photo, origin)?
+    detect(photo, map.seed, rotation)
+}
+
+/// Places a design of the given size on the limb of a photo.
+pub fn fit_design(photo: Pix, design: [u64; 2], center: [f32; 2], rotation: f32, mut wrap: Wrap) -> std.json.Value fails { Bad } {
+    let w = photo.w.to_f32()
+    let h = photo.h.to_f32()
+    let .Some(limb) = locate_limb(photo, [(center[0] + 0.5) * w, (center[1] + 0.5) * h], rotation) else {
+        fail Bad { message: "No clear contour. Center the design on a well-lit area or use manual controls." }
+    }
+    let axis = limb.axis
+    let width = limb.width
+    if wrap.curve == 0.0 && wrap.taper == 0.0 && wrap.dome == 0.0 && wrap.bend == 0.0 {
+        wrap.curve = axis.curvature(photo, width) ?? 0.82
+    }
+    let sw = design[0].to_f32()
+    let sh = design[1].to_f32()
+    let fit = fmin(w / sw, h / sh)
+    let scale = fmin(width * 0.83 / (sw * fit * wrap.width_factor()), 3.0)
+    let direction: Option<f32> = .None
+    for _ in 0..10u64 {
+        let dy = 0.4 * sh * fit * scale
+        if dy < 4.0 || scale < 0.1 { break }
+        if axis.section(photo, -dy) is .Some(a) {
+            if axis.section(photo, dy) is .Some(b) {
+                let slope = (b.offset - a.offset) / (2.0 * dy)
+                let taper = (a.span - b.span) / (width * 2.0 * 0.45 * 0.8)
+                let bend = (a.offset + b.offset) / (0.56 * 0.8 * 0.8 * sw * fit * scale)
+                if slope.abs() < 0.4 && taper.abs() < 1.15 && bend.abs() < 1.15 && fmin(a.span, b.span) > 0.52 * width {
+                    wrap.taper = clampf(taper, -1.0, 1.0)
+                    wrap.bend = clampf(bend, -1.0, 1.0)
+                    direction = .Some(limb.angle - slope.atan() * 57.295_78)
+                    break
+                }
+            }
+        }
+        scale *= 0.85
+    }
+    let .Some(angle) = direction else {
+        fail Bad { message: "Move the design closer to the center of the limb and try again." }
+    }
+    Obj.new().num("x", axis.origin[0] / w - 0.5).num("y", axis.origin[1] / h - 0.5).num("scale", scale)
+        .num("rotation", (angle + 180.0).rem_euclid(360.0) - 180.0).put("wrap", wrap.to_json()).done()
+}

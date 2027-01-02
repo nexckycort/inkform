@@ -1,0 +1,275 @@
+namespace ink.nn
+
+pub struct Model {
+    nodes: Vec<Node>
+    constants: Vec<Option<Tensor>>
+    /// Index of the last node that reads each value.
+    last: Vec<u64>
+    input: u64
+    output: u64
+}
+
+priv fn Node.int(n: Node, name: str, other: i64) -> i64 {
+    for a in n.attrs { if a.name == name { return a.i } }
+    other
+}
+
+priv fn Node.list(n: Node, name: str) -> Vec<i64> {
+    for a in n.attrs { if a.name == name { return a.ints.clone() } }
+    []
+}
+
+priv fn Node.word(n: Node, name: str) -> str {
+    for a in n.attrs { if a.name == name { return a.s.clone() } }
+    ""
+}
+
+priv fn two(v: Vec<i64>) -> (u64, u64) { if v.len() == 2 { (v[0].to_u64(), v[1].to_u64()) } else { (1, 1) } }
+
+priv fn Node.window(n: Node, kernel: [u64]) -> Window {
+    let pads: Vec<u64> = []
+    for p in n.list("pads") { pads.push(p.to_u64()) }
+    while pads.len() < 4 { pads.push(0) }
+    let (sy, sx) = two(n.list("strides"))
+    let (dy, dx) = two(n.list("dilations"))
+    Window { kh: kernel[0], kw: kernel[1], sy, sx, dy, dx, pads: move pads }
+}
+
+/// Values of one run. Constants stay in the model.
+priv struct Run { live: Vec<Option<Tensor>> }
+
+priv fn look(r: Run, m: Model, slot: u64) -> view Tensor from { r, m } fails { ink.Bad } {
+    if r.live[slot] is .Some(t) { return t }
+    if m.constants[slot] is .Some(t) { return t }
+    fail bad("missing value")
+}
+
+/// Gives the value away at its last use so operators can change it in place.
+priv fn own(mut r: Run, m: Model, slot: u64, step: u64) -> Tensor fails { ink.Bad } {
+    if m.last[slot] == step && r.live[slot].is_some() {
+        let held: Option<Tensor> = .None
+        std.mem.swap(mut held, mut r.live[slot])
+        if move held is .Some(t) { return move t }
+    }
+    look(r, m, slot)?.to_owned()
+}
+
+priv fn join_parts(r: Run, m: Model, n: Node) -> Tensor fails { ink.Bad } {
+    let first = look(r, m, n.inputs[0])?
+    let x = axis_of(n.int("axis", 0), first.shape.len())
+    let (outer, _) = around(first.shape, x)
+    let shape = first.shape.clone()
+    shape[x] = 0
+    for i in n.inputs { shape[x] += look(r, m, i)?.shape[x] }
+    if first.data is .Whole(_) {
+        let out: Vec<i64> = []
+        for i in n.inputs { out.append_copy(look(r, m, i)?.i()?) }
+        return Tensor.whole(move shape, move out)
+    }
+    let out = Vec.with_capacity<f32>(count(shape))
+    for o in 0..outer {
+        for i in n.inputs {
+            let v = look(r, m, i)?.f()?
+            let size = v.len() / outer
+            for f in v.view_of()[o * size..(o + 1) * size] { out.push(f) }
+        }
+    }
+    Tensor.real(move shape, move out)
+}
+
+priv fn scaled(r: Run, m: Model, n: Node) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let x = look(r, m, n.inputs[0])?
+    let (h, w) = (x.dim(2), x.dim(3))
+    let sized = n.inputs.len() > 3 && n.inputs[3] != 0
+    let (oh, ow, fy, fx): (u64, u64, f32, f32) = if sized {
+        let to = look(r, m, n.inputs[3])?.i()?
+        let (a, b) = (to[2].to_u64(), to[3].to_u64())
+        (a, b, a.to_f32() / h.to_f32(), b.to_f32() / w.to_f32())
+    } else {
+        let by = look(r, m, n.inputs[2])?.f()?
+        ((h.to_f32() * by[2]).to_u64(), (w.to_f32() * by[3]).to_u64(), by[2], by[3])
+    }
+    let blend: Blend = match n.word("mode") {
+        // rten 0.24 reads cubic as linear. The app ships that result, so this port repeats it.
+        "linear" | "cubic" => .Linear,
+        "nearest" => .Nearest,
+        _ => fail bad("resize mode"),
+    }
+    let place: Place = match n.word("coordinate_transformation_mode") {
+        "half_pixel" => .Half,
+        "pytorch_half_pixel" => .TorchHalf,
+        "align_corners" => .Corners,
+        "asymmetric" => .Plain,
+        _ => fail bad("resize coordinates"),
+    }
+    resize(x, oh, ow, fy, fx, place, blend)?
+}
+
+priv fn choose(c: Tensor, a: Tensor, b: Tensor) -> Tensor fails { ink.Bad } {
+    let (c, x, y) = (c.i()?, a.i()?, b.i()?)
+    if x.len() != c.len() || y.len() != c.len() { fail bad("where sizes") }
+    let out: Vec<i64> = []
+    for i in 0..c.len() { out.push(if c[i] != 0 { x[i] } else { y[i] }) }
+    Tensor.whole(a.shape.clone(), move out)
+}
+
+priv fn axes_of(r: Run, m: Model, n: Node) -> Vec<i64> fails { ink.Bad } {
+    if n.inputs.len() > 1 { look(r, m, n.inputs[1])?.i()?.to_owned() } else { n.list("axes") }
+}
+
+priv fn with_ones(shape: [u64], axes: [i64]) -> Vec<u64> {
+    let rank = shape.len() + axes.len()
+    let out: Vec<u64> = Vec.filled(rank, 0)
+    for a in axes { out[axis_of(a, rank)] = 1 }
+    let next: u64 = 0
+    for i in 0..rank {
+        if out[i] == 1 { continue }
+        out[i] = shape[next]
+        next += 1
+    }
+    out
+}
+
+priv fn without(shape: [u64], axes: [i64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..shape.len() {
+        let gone = false
+        for a in axes { if axis_of(a, shape.len()) == i { gone = true } }
+        if !gone { out.push(shape[i]) }
+    }
+    out
+}
+
+/// A convolution without bias gets an empty list.
+priv fn bias_of(r: Run, m: Model, n: Node) -> Vec<f32> fails { ink.Bad } {
+    if n.inputs.len() > 2 && n.inputs[2] != 0 { look(r, m, n.inputs[2])?.f()?.to_owned() } else { [] }
+}
+
+priv fn cut_of(r: Run, m: Model, n: Node) -> Tensor fails { ink.Bad } {
+    let x = look(r, m, n.inputs[0])?
+    let starts = look(r, m, n.inputs[1])?.i()?
+    let ends = look(r, m, n.inputs[2])?.i()?
+    let axes: Vec<i64> = if n.inputs.len() > 3 { look(r, m, n.inputs[3])?.i()?.to_owned() } else { Vec.from_fn(starts.len(), { i => i.to_i64() }) }
+    if n.inputs.len() > 4 {
+        for s in look(r, m, n.inputs[4])?.i()? { if s != 1 { fail bad("slice step") } }
+    }
+    slice(x, starts.view_of(), ends.view_of(), axes)?
+}
+
+priv fn eval(mut r: Run, m: Model, n: Node, step: u64) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let a = if n.inputs.len() > 0 { n.inputs[0] } else { 0 }
+    let b = if n.inputs.len() > 1 { n.inputs[1] } else { 0 }
+    match n.op {
+        "Constant" => {
+            for t in n.attrs { if t.tensor is .Some(v) { return v.clone() } }
+            fail bad("empty constant")
+        },
+        "Add" => combine(.Add, look(r, m, a)?, look(r, m, b)?)?,
+        "Sub" => combine(.Sub, look(r, m, a)?, look(r, m, b)?)?,
+        "Mul" => combine(.Mul, look(r, m, a)?, look(r, m, b)?)?,
+        "Div" => combine(.Div, look(r, m, a)?, look(r, m, b)?)?,
+        "Equal" => combine(.Equal, look(r, m, a)?, look(r, m, b)?)?,
+        "Pow" => {
+            let p = look(r, m, b)?.f()?
+            if p.len() != 1 || p[0] != 2.0 { fail bad("power") }
+            combine(.Mul, look(r, m, a)?, look(r, m, a)?)?
+        },
+        "Where" => choose(look(r, m, a)?, look(r, m, b)?, look(r, m, n.inputs[2])?)?,
+        "Relu" => curve(own(mut r, m, a, step)?, .Relu)?,
+        "Sigmoid" => curve(own(mut r, m, a, step)?, .Sigmoid)?,
+        "Erf" => curve(own(mut r, m, a, step)?, .Erf)?,
+        "Sqrt" => curve(own(mut r, m, a, step)?, .Sqrt)?,
+        "Softmax" => softmax(own(mut r, m, a, step)?)?,
+        "MatMul" => matmul(look(r, m, a)?, look(r, m, b)?)?,
+        "Conv" => {
+            let k = look(r, m, b)?
+            conv(look(r, m, a)?, k, bias_of(r, m, n)?, n.window(k.shape.view_of()[2..]), n.int("group", 1).to_u64())?
+        },
+        "ConvTranspose" => {
+            let k = look(r, m, b)?
+            spread(look(r, m, a)?, k, bias_of(r, m, n)?, n.window(k.shape.view_of()[2..]))?
+        },
+        "MaxPool" => {
+            let k = n.list("kernel_shape")
+            max_pool(look(r, m, a)?, n.window([k[0].to_u64(), k[1].to_u64()]))?
+        },
+        "Resize" => scaled(r, m, n)?,
+        "Concat" => join_parts(r, m, n)?,
+        "Slice" => cut_of(r, m, n)?,
+        "Gather" => gather(look(r, m, a)?, look(r, m, b)?, n.int("axis", 0))?,
+        "Transpose" => transpose(look(r, m, a)?, n.list("perm"))?,
+        "Expand" => expand(look(r, m, a)?, look(r, m, b)?.i()?.view_of())?,
+        "ReduceMean" => reduce(look(r, m, a)?, axes_of(r, m, n)?[0], true)?,
+        "ReduceSum" => reduce(look(r, m, a)?, axes_of(r, m, n)?[0], false)?,
+        "DequantizeLinear" => {
+            let zero: Option<Tensor> = if n.inputs.len() > 2 && n.inputs[2] != 0 { .Some(look(r, m, n.inputs[2])?.to_owned()) } else { .None }
+            dequantize(look(r, m, a)?, look(r, m, b)?, zero.view_of(), n.int("axis", 1))?
+        },
+        "Shape" => {
+            let out: Vec<i64> = []
+            for d in look(r, m, a)?.shape { out.push(d.to_i64()) }
+            Tensor.whole([out.len()], move out)
+        },
+        "Cast" => {
+            let t = own(mut r, m, a, step)?
+            if n.int("to", 0) != 7 || !(t.data is .Whole(_)) { fail bad("cast") }
+            t
+        },
+        "Reshape" => {
+            let to = look(r, m, b)?.i()?.to_owned()
+            let shape = target_shape(look(r, m, a)?.shape, to)?
+            reshape(own(mut r, m, a, step)?, move shape)
+        },
+        "Unsqueeze" => {
+            let shape = with_ones(look(r, m, a)?.shape, axes_of(r, m, n)?)
+            reshape(own(mut r, m, a, step)?, move shape)
+        },
+        "Squeeze" => {
+            let shape = without(look(r, m, a)?.shape, axes_of(r, m, n)?)
+            reshape(own(mut r, m, a, step)?, move shape)
+        },
+        _ => fail bad("unsupported operator ${n.op}"),
+    }
+}
+
+/// Reads a model and settles everything that does not depend on the input.
+pub fn Model.load(bytes: [u8]) -> Model needs { std.tasks.Tasks } fails { ink.Bad } {
+    let g = read_graph(bytes)?
+    let m = Model { nodes: [], constants: [], last: Vec.filled(g.slots, 0), input: g.input, output: g.output }
+    let r = Run { live: [] }
+    for _ in 0..g.slots {
+        m.constants.push(.None)
+        r.live.push(.None)
+    }
+    for c in move g.constants {
+        let (slot, t) = move c
+        m.constants[slot] = .Some(move t)
+    }
+    for n in move g.nodes {
+        let fixed = true
+        for i in n.inputs { if i != 0 && m.constants[i].is_none() { fixed = false } }
+        if fixed {
+            let t = eval(mut r, m, n, 0)?
+            m.constants[n.outputs[0]] = .Some(move t)
+        } else {
+            for i in n.inputs { m.last[i] = m.nodes.len() + 1 }
+            m.nodes.push(move n)
+        }
+    }
+    for i in 0..g.slots { if m.last[i] == 0 { m.constants[i] = .None } }
+    m.last[g.output] = std.u64.MAX
+    m
+}
+
+pub fn Model.run(m: Model, move x: Tensor) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let r = Run { live: [] }
+    for _ in 0..m.last.len() { r.live.push(.None) }
+    r.live[m.input] = .Some(move x)
+    for k in 0..m.nodes.len() {
+        let n = m.nodes.get_view(k) ?? fail bad("node")
+        let t = eval(mut r, m, n, k + 1)?
+        for i in n.inputs { if m.last[i] == k + 1 { r.live[i] = .None } }
+        r.live[n.outputs[0]] = .Some(move t)
+    }
+    own(mut r, m, m.output, std.u64.MAX)?
+}

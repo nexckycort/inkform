@@ -1,0 +1,176 @@
+namespace ink
+
+const FILL_EDGE: u64 = 384
+
+priv struct Rim { i: u64, color: [u8; 4] }
+
+/// Mean of the known pixels around a hole pixel.
+priv fn rim_color(image: Pix, open: Gray, x: u64, y: u64) -> Option<[u8; 4]> {
+    let sum: [u32; 4] = [0, 0, 0, 0]
+    let n: u32 = 0
+    for v in sub0(y, 1)..umin(y + 2, image.h) {
+        for u in sub0(x, 1)..umin(x + 2, image.w) {
+            if open.at(u, v) != 0 { continue }
+            let p = image.at(u, v)
+            for c in 0..4u64 { sum[c] += p[c].to_u32() }
+            n += 1
+        }
+    }
+    if n == 0 { return .None }
+    .Some([(sum[0] / n).to_u8(), (sum[1] / n).to_u8(), (sum[2] / n).to_u8(), (sum[3] / n).to_u8()])
+}
+
+/// Seeds the hole from its rim inward so the coarsest match starts from nearby colors.
+priv fn diffuse(mut image: Pix, hole: Gray) {
+    let w = image.w
+    let h = image.h
+    let open = Gray { w, h, px: hole.px.clone() }
+    while true {
+        let next: Vec<Rim> = []
+        for i in 0..w * h {
+            if open.px[i] == 0 { continue }
+            if rim_color(image, open, i % w, i / w) is .Some(color) { next.push(Rim { i, color }) }
+        }
+        if next.len() == 0 { break }
+        for r in next {
+            put(mut image.px, r.i, r.color)
+            open.px[r.i] = 0
+        }
+    }
+    let tone = Vec.with_capacity<f32>(w * h * 4)
+    for v in image.px { tone.push(v.to_f32()) }
+    let cells: Vec<u64> = []
+    for i in 0..w * h { if hole.px[i] > 0 { cells.push(i) } }
+    for _ in 0..umax(w, h) * 2 {
+        for i in cells {
+            let x = i % w
+            let y = i / w
+            let left = if x > 0 { i - 1 } else { i }
+            let right = if x + 1 < w { i + 1 } else { i }
+            let above = if y > 0 { i - w } else { i }
+            let below = if y + 1 < h { i + w } else { i }
+            for c in 0..4u64 {
+                let goal = (tone[left * 4 + c] + tone[right * 4 + c] + tone[above * 4 + c] + tone[below * 4 + c]) / 4.0
+                tone[i * 4 + c] += 1.7 * (goal - tone[i * 4 + c])
+            }
+        }
+    }
+    for i in cells { for c in 0..4u64 { image.px[i * 4 + c] = (tone[i * 4 + c] + 0.5).to_u8() } }
+}
+
+/// Starts a finer scale from the matches of the coarser one.
+priv fn refine(mut level: Level, coarse: Level, offsets: [Patch], mut field: [Patch]) {
+    let lw = level.image.w
+    let lh = level.image.h
+    let pw = coarse.image.w
+    let ph = coarse.image.h
+    let scaled = Patch { x: 0, y: 0 }
+    for y in 0..lh {
+        for x in 0..lw {
+            let (px, py) = (x * pw / lw, y * ph / lh)
+            let from = offsets[py * pw + px]
+            if from.x < 0 { continue }
+            scaled.x = (from.x - px.to_i32()) * lw.to_i32() / pw.to_i32()
+            scaled.y = (from.y - py.to_i32()) * lh.to_i32() / ph.to_i32()
+            field[y * lw + x] = Patch { x: x.to_i32() + scaled.x, y: y.to_i32() + scaled.y }
+        }
+    }
+    let larger = coarse.image.resize(lw, lh, .Triangle)
+    for i in 0..lw * lh { if level.hole.px[i] > 0 { put(mut level.image.px, i, rgba(larger.px, i)) } }
+}
+
+priv struct Repair { level: Level, field: Vec<Patch> }
+
+priv fn rebuild(crop: Pix, marks: Gray) -> Repair fails { Bad } {
+    let edge = umax(crop.w, crop.h)
+    let sizes: Vec<[u64; 2]> = []
+    let size = umin(edge, FILL_EDGE)
+    while true {
+        sizes.push([umax(div_ceil(crop.w * size, edge), 1), umax(div_ceil(crop.h * size, edge), 1)])
+        if size <= 64 { break }
+        size /= 2
+    }
+    let random = Random { state: 0x9e37_79b9 }
+    let last: Option<Repair> = .None
+    for k in 0..sizes.len() {
+        let index = sizes.len() - 1 - k
+        let (lw, lh) = (sizes[index][0], sizes[index][1])
+        let level = Level.new(shrink(crop, marks, lw, lh))
+        if level.sources.len() < 40 {
+            if index > 0 { continue }
+            fail Bad { message: "Leave more of the image around the area to fill." }
+        }
+        let field: Vec<Patch> = Vec.filled(lw * lh, Patch { x: -1, y: -1 })
+        if last is .Some(r) { refine(mut level, r.level, r.field, mut field) } else {
+            let hole: view Gray = level.hole
+            diffuse(mut level.image, hole)
+        }
+        level.synthesize(mut field, if index == 0 { 3 } else { 6 }, mut random)
+        last = .Some(Repair { level: move level, field: move field })
+    }
+    last ?? fail Bad { message: "Leave more of the image around the area to fill." }
+}
+
+/// Copies full size pixels through the matches of the finest scale.
+priv fn project(mut image: Pix, crop: Pix, marks: Gray, r: Repair, x0: u64, y0: u64) {
+    let light = r.level.membrane(r.field)
+    let lw = r.level.image.w
+    let lh = r.level.image.h
+    let sx = crop.w.to_f32() / lw.to_f32()
+    let sy = crop.h.to_f32() / lh.to_f32()
+    for y in 0..crop.h {
+        for x in 0..crop.w {
+            if marks.at(x, y) == 0 { continue }
+            let u = (x.to_f32() + 0.5) / sx - 0.5
+            let v = (y.to_f32() + 0.5) / sy - 0.5
+            let sum: [f32; 5] = [0.0; 5]
+            let shift: [f32; 5] = [0.0; 5]
+            for k in 0..4u64 {
+                let gx = clampf(u.floor() + (k % 2).to_f32(), 0.0, lw.to_f32() - 1.0)
+                let gy = clampf(v.floor() + (k / 2).to_f32(), 0.0, lh.to_f32() - 1.0)
+                let cell = gy.to_u64() * lw + gx.to_u64()
+                let from = r.field[cell]
+                let weight = fmax(1.0 - (u - gx).abs(), 0.0) * fmax(1.0 - (v - gy).abs(), 0.0) + 0.001
+                for c in 0..4u64 { shift[c] += weight * light[cell][c] }
+                shift[4] += weight
+                if from.x < 0 { continue }
+                let px = clampf((x.to_f32() + (from.x.to_f32() - gx) * sx).round(), 0.0, crop.w.to_f32() - 1.0).to_u64()
+                let py = clampf((y.to_f32() + (from.y.to_f32() - gy) * sy).round(), 0.0, crop.h.to_f32() - 1.0).to_u64()
+                if marks.at(px, py) > 0 { continue }
+                let p = crop.at(px, py)
+                for c in 0..4u64 { sum[c] += weight * p[c].to_f32() }
+                sum[4] += weight
+            }
+            let near = r.level.image.at(umin(x * lw / crop.w, lw - 1), umin(y * lh / crop.h, lh - 1))
+            let out: [u8; 4] = [0, 0, 0, 0]
+            for c in 0..4u64 {
+                let color = if sum[4] > 0.0 { sum[c] / sum[4] } else { near[c].to_f32() }
+                out[c] = (color + shift[c] / shift[4] + 0.5).to_u8()
+            }
+            image.set(x + x0, y + y0, out)
+        }
+    }
+}
+
+/// Rebuilds marked pixels with texture sampled from the rest of the image.
+pub fn fill_hole(mut image: Pix, hole: Gray) fails { Bad } {
+    let (left, top, right, bottom) = (image.w, image.h, 0u64, 0u64)
+    for y in 0..hole.h {
+        for x in 0..hole.w {
+            if hole.at(x, y) == 0 { continue }
+            left = umin(left, x)
+            top = umin(top, y)
+            right = umax(right, x + 1)
+            bottom = umax(bottom, y + 1)
+        }
+    }
+    if right <= left { fail Bad { message: "Paint the area to fill." } }
+    let pad = umax(umax(right - left, bottom - top), 64)
+    let x0 = sub0(left, pad)
+    let y0 = sub0(top, pad)
+    let w = umin(right + pad, image.w) - x0
+    let h = umin(bottom + pad, image.h) - y0
+    let crop = image.crop(x0, y0, w, h)
+    let marks = hole.crop(x0, y0, w, h)
+    project(mut image, crop, marks, rebuild(crop, marks)?, x0, y0)
+}

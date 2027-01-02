@@ -1,0 +1,94 @@
+namespace ink
+
+@derive(Copy, Eq)
+pub struct Grade {
+    temperature: f32 = 0.0
+    tint: f32 = 0.0
+    saturation: f32 = 0.0
+    hue: f32 = 0.0
+    contrast: f32 = 0.0
+    exposure: f32 = 0.0
+    master: [f32; 3] = [0.25, 0.5, 0.75]
+    red: [f32; 3] = [0.25, 0.5, 0.75]
+    green: [f32; 3] = [0.25, 0.5, 0.75]
+    blue: [f32; 3] = [0.25, 0.5, 0.75]
+}
+
+priv fn curve(points: [f32; 3], value: f32) -> f32 {
+    let x = clampf(value, 0.0, 1.0) * 4.0
+    let i = umin(x.to_u64(), 3)
+    let knots: [f32; 5] = [0.0, points[0], points[1], points[2], 1.0]
+    knots[i] + (knots[i + 1] - knots[i]) * (x - i.to_f32())
+}
+
+pub struct Transform {
+    /// Three tables of 256 entries, one after another.
+    tables: Vec<f32>
+    matrix: [f32; 9]
+}
+
+const ROTATED: [f32; 9] = [-0.213, 0.143, -0.787, -0.715, 0.140, 0.715, 0.928, -0.283, 0.072]
+const LUMA: [f32; 3] = [0.213, 0.715, 0.072]
+
+pub fn Grade.transform(g: Grade) -> Option<Transform> {
+    if g == (Grade {}) { return .None }
+    let exposure = (clampf(g.exposure, -1.0, 1.0) * 2.0 / 2.2).exp2()
+    let contrast = (g.contrast * 1.5).exp2()
+    let t = g.temperature * 0.46
+    let m = g.tint * 0.33
+    let balance: [f32; 3] = [t + m * 0.6, -m, -t + m * 0.6]
+    let curves: [[f32; 3]; 3] = [g.red, g.green, g.blue]
+    let tables = Vec.with_capacity<f32>(768)
+    for c in 0..3u64 {
+        for x in 0..256u64 {
+            let v = clampf((x.to_f32() / 255.0 * exposure - 0.5) * contrast + 0.5, 0.0, 1.0)
+            let w = v + balance[c] * v * (1.65 - v)
+            tables.push(curve(curves[c], curve(g.master, w)) * 255.0)
+        }
+    }
+    let (sn, cs) = (g.hue * std.f32.PI).sin_cos()
+    let sat = 1.0 + g.saturation
+    let matrix: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..3u64 {
+        for j in 0..3u64 {
+            let id: f32 = if i == j { 1.0 } else { 0.0 }
+            matrix[i * 3 + j] = LUMA[j] + sat * ((id - LUMA[j]) * cs + ROTATED[j * 3 + i] * sn)
+        }
+    }
+    .Some(Transform { tables: move tables, matrix })
+}
+
+@inline(always)
+pub fn Transform.apply(t: Transform, p: [u8; 4]) -> [u8; 4] {
+    let r = t.tables[p[0].to_u64()]
+    let g = t.tables[256 + p[1].to_u64()]
+    let b = t.tables[512 + p[2].to_u64()]
+    let m = t.matrix
+    [
+        (m[0] * r + m[1] * g + m[2] * b + 0.5).to_u8(),
+        (m[3] * r + m[4] * g + m[5] * b + 0.5).to_u8(),
+        (m[6] * r + m[7] * g + m[8] * b + 0.5).to_u8(),
+        p[3],
+    ]
+}
+
+priv fn graded(g: Grade, p: [u8; 4]) -> [u8; 4] {
+    match g.transform() {
+        .Some(t) => t.apply(p),
+        .None => p,
+    }
+}
+
+test "neutral and channel curves preserve alpha" {
+    assert Grade {}.transform().is_none()
+    let p = graded(Grade { red: [0.25, 0.85, 0.75] }, [128, 128, 128, 74])
+    assert p[0] > 210
+    assert p[1] == 128 && p[2] == 128 && p[3] == 74
+}
+
+test "saturation hue and exposure" {
+    let p = graded(Grade { saturation: -1.0 }, [200, 25, 40, 172])
+    assert p[0] == p[1] && p[2] == p[1]
+    assert graded(Grade { hue: 0.5 }, [143, 143, 143, 36]) == [143, 143, 143, 36]
+    assert graded(Grade { hue: 0.5, exposure: 0.5 }, p)[0] > 70
+}

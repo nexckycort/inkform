@@ -1,0 +1,157 @@
+namespace ink
+
+/// Exports leave reference layers out.
+priv fn without_references(req: std.json.Value) -> std.json.Value fails { Bad } {
+    let scene = need(req, "scene")?
+    let layers = items(scene, "layers")?
+    let kept: Vec<std.json.Value> = []
+    let visible = false
+    for i in 0..layers.len() {
+        let .Some(l) = layers.at_view(i) else { continue }
+        if is_true(l, "reference") { continue }
+        visible = visible || is_true(l, "visible")
+        kept.push(l.to_owned())
+    }
+    if kept.len() != layers.len() && !visible { fail Bad { message: "Show a non-reference layer first." } }
+    with(req, "scene", with(scene, "layers", jlist(move kept)))
+}
+
+priv fn open_studio(root: str) -> std.json.Value needs { std.sys.Fs } fails { Bad } {
+    make_dir(root)?
+    let journal = "$root/studio.json"
+    let data: std.json.Value = .Null
+    if exists(journal) { data = parse_json(read_text(journal)?)? }
+    let language = read_text("$root/language") catch { _ => "" }
+    let known = language == "en" || language == "es"
+    Obj.new().text("root", root).put("data", data).put("language", if known { jstr(language) } else { .Null }).done()
+}
+
+/// Exclusive groups preserve the source exactly when all layers are visible.
+priv fn split_tones(root: str, p: Pix) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let parts: Vec<Pix> = [Pix.new(p.w, p.h), Pix.new(p.w, p.h), Pix.new(p.w, p.h)]
+    let used: [bool; 3] = [false; 3]
+    for i in 0..p.w * p.h {
+        let c = rgba(p.px, i)
+        let high = bmax(bmax(c[0], c[1]), c[2])
+        let low = bmin(bmin(c[0], c[1]), c[2])
+        let k: u64 = if high - low > 28 { 2 } else if high < 98 { 1 } else { 0 }
+        put(mut parts[k].px, i, c)
+        used[k] = used[k] || c[3] > 0
+    }
+    let names = ["Shadows", "Ink", "Color"]
+    let out: Vec<std.json.Value> = []
+    for k in 0..3u64 { if used[k] { out.push(Obj.new().text("name", names[k]).text("file", store(root, parts[k])?).done()) } }
+    jlist(move out)
+}
+
+priv fn cut_area(root: str, mut p: Pix, selection: [u8], keep: bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let part = Pix.new(p.w, p.h)
+    let found = false
+    for i in 0..selection.len() {
+        if selection[i] == 0 { continue }
+        found = true
+        put(mut part.px, i, rgba(p.px, i))
+        p.px[i * 4 + 3] = 0
+    }
+    if !found { fail Bad { message: "Paint the area to edit" } }
+    let out: Vec<std.json.Value> = [Obj.new().text("name", "Base").text("file", store(root, p)?).done()]
+    if keep { out.push(Obj.new().text("name", "Cutout").text("file", store(root, part)?).done()) }
+    jlist(move out)
+}
+
+priv fn upscale(mut e: Engine, root: str, s: Scene, w: u64, h: u64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let edge = umax(w, h)
+    if edge == 4096 { fail Bad { message: "Canvas already at maximum resolution." } }
+    let scale = if 4096.0 / edge.to_f64() < 2.0 { 4096.0 / edge.to_f64() } else { 2.0 }
+    let nw = (w.to_f64() * scale).round().to_u64()
+    let nh = (h.to_f64() * scale).round().to_u64()
+    let out = s.render(mut e, root, w, h, false)?.unsharpen(0.8, 6).resize(nw, nh, .Lanczos3)
+    Obj.new().text("file", store(root, out)?).int("width", nw).int("height", nh).done()
+}
+
+priv fn chosen(req: std.json.Value) -> u64 fails { Bad } { index_of(req, "index") ?? fail Bad { message: "Choose a design layer" } }
+
+priv fn export_image(mut e: Engine, root: str, mut s: Scene, req: std.json.Value, w: u64, h: u64, turntable: bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = Pix.new(0, 0)
+    if turntable || is_true(req, "bodyPreview") {
+        let size = s.size(1080)?
+        out = s.transparent(mut e, root, size[0], size[1], true)?
+        let ink = false
+        for i in 0..out.w * out.h { ink = ink || out.px[i * 4 + 3] != 0 }
+        if !ink { fail Bad { message: "No visible ink" } }
+        if turntable { return body_texture(root, out)? }
+    } else if is_true(req, "transparent") {
+        out = s.transparent(mut e, root, w, h, is_true(req, "inkOnly"))?
+    } else {
+        out = s.render(mut e, root, w, h, false)?
+    }
+    let path = "$root/Inkform-${new_id()}.png"
+    save_png(path, out)?
+    Obj.new().text("path", path).done()
+}
+
+/// Commands on files, which need no scene.
+priv fn file_command(mut e: Engine, root: str, op: str, req: std.json.Value) -> Option<std.json.Value>
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    .Some(match op {
+        "pack" | "unpack" | "inspect" | "discard" => portable(root, op, req)?,
+        "lettering" => lettering(root, req)?,
+        "importPsd" => import_psd(root)?,
+        "exportPsd" => e.export_psd(root, req)?,
+        "timelapse" => e.timelapse(root, req)?,
+        "brushPresets" => brush_presets(root, req)?,
+        "library" => e.library(root, req)?,
+        "open" => open_studio(root)?,
+        "language" => {
+            let value = text_opt(req, "language") ?? ""
+            if value != "en" && value != "es" { fail Bad { message: "Unsupported language" } }
+            write_bytes("$root/language", std.slice.to_vec(std.bytes.of_str(value)))?
+            jbool(true)
+        },
+        "save" => {
+            write_json("$root/studio.tmp", need(req, "data")?)?
+            rename_file("$root/studio.tmp", "$root/studio.json")?
+            jbool(true)
+        },
+        "import" => import_image(root, text(req, "path")?)?,
+        _ => return .None,
+    })
+}
+
+priv fn scene_command(mut e: Engine, root: str, op: str, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let s = Scene.parse(need(req, "scene")?)?
+    let size = s.size(4096)?
+    let (w, h) = (size[0], size[1])
+    match op {
+        "upscale" => upscale(mut e, root, s, w, h)?,
+        "isolate" | "elements" => e.brush(root, s, req, op, [])?,
+        "brush" => e.brush(root, s, req, text(req, "action")?, parse_strokes(need(req, "strokes")?)?)?,
+        "skinMask" => s.skin_mask(mut e, root, chosen(req)?)?,
+        "fitWrap" => s.fit_wrap(mut e, root, chosen(req)?)?,
+        "layout" => Plan.read(need(req, "print")?, w, h)?.to_json(),
+        "export" => if has(req, "print") { e.print(root, req, w, h)? } else { export_image(mut e, root, mut s, req, w, h, false)? },
+        "turntable" => export_image(mut e, root, mut s, req, w, h, true)?,
+        "bounds" => ink_bounds(s.render(mut e, root, w, h, false)?)?,
+        "snapshot" => Obj.new().text("file", store(root, s.render(mut e, root, w, h, false)?)?).int("width", w).int("height", h).done(),
+        "split" => split_tones(root, s.render(mut e, root, w, h, false)?)?,
+        "cut" | "erase" => {
+            let out = s.render(mut e, root, w, h, false)?
+            cut_area(root, mut out, selection(s, need(req, "strokes")?)?, op == "cut")?
+        },
+        _ => fail Bad { message: "Unknown operation" },
+    }
+}
+
+pub fn Engine.command(mut e: Engine, root: str, request: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let req = parse_json(request)?
+    let .Some(op) = text_opt(req, "op") else { fail Bad { message: "Missing operation" } }
+    if file_command(mut e, root, op, req)? is .Some(out) { return out.clone() }
+    let drops = ["export", "bounds", "snapshot", "split", "cut", "erase", "upscale", "texture", "turntable"]
+    for name in drops { if name == op { return scene_command(mut e, root, op, without_references(req)?)? } }
+    scene_command(mut e, root, op, req)?
+}

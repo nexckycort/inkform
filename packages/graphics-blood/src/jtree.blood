@@ -1,0 +1,49 @@
+namespace ink
+
+priv fn sort_keys(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..std.buf.len(items) { out.push(sort_keys(items[i])) }
+            jlist(move out)
+        },
+        .Object { keys, values } => {
+            let order: Vec<u64> = Vec.from_fn(std.buf.len(keys), { i => i })
+            order.sort_by({ a, b => keys[a].cmp(keys[b]) })
+            let out = std.json.object()
+            for i in order { out.push(keys[i], sort_keys(values[i])) }
+            std.json.ObjectBuilder.finish(move out)
+        },
+        _ => v.clone(),
+    }
+}
+
+/// Text with sorted keys, the form the Rust engine writes. Equal data gives equal text.
+pub fn canonical(v: std.json.Value) -> str { sort_keys(v).encode() }
+
+/// A copy of an object with one field replaced or added.
+pub fn with(v: std.json.Value, key: str, x: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let found = false
+    if v is .Object { keys, values } {
+        for i in 0..std.buf.len(keys) {
+            let here = keys[i] == key
+            found = found || here
+            out.push(keys[i], if here { x.clone() } else { values[i].clone() })
+        }
+    }
+    if !found { out.push(key, x) }
+    std.json.ObjectBuilder.finish(move out)
+}
+
+pub fn write_json(path: str, v: std.json.Value) needs { std.sys.Fs } fails { Bad } {
+    write_bytes(path, std.slice.to_vec(std.bytes.of_str(canonical(v))))?
+}
+
+test "canonical text ignores key order" {
+    let a = parse_json("{\"b\":[1,{\"d\":1,\"c\":null}],\"a\":2}")?
+    let b = parse_json("{\"a\":2,\"b\":[1,{\"c\":null,\"d\":1}]}")?
+    assert canonical(a) == canonical(b)
+    assert canonical(a) == "{\"a\":2,\"b\":[1,{\"c\":null,\"d\":1}]}"
+    assert canonical(with(a, "a", jstr("x"))) == "{\"a\":\"x\",\"b\":[1,{\"c\":null,\"d\":1}]}"
+}

@@ -1,0 +1,83 @@
+namespace ink
+
+/// The stencil of a print, with the corrections the user painted over it.
+priv struct Press { stencil: Option<Stencil>, corrections: Scene, stroke: Option<f32> }
+
+priv fn Press.draw(s: Press, mut e: Engine, root: str, mut p: Pix, pass: Pass) needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let .Some(stencil) = s.stencil else { return }
+    stencil.draw(mut p, pass, s.stroke)?
+    if !(pass is .Shadows) { return s.corrections.paint(mut e, root, mut p, false, true)? }
+    if !s.corrections.layers.any({ l => l.correction }) { return }
+    let before: Vec<u8> = []
+    for i in 0..p.w * p.h { before.push_byte(p.px[i * 4]) }
+    s.corrections.paint(mut e, root, mut p, false, true)?
+    for i in 0..before.len() { gray_at(mut p, i, bmax(p.px[i * 4], before[i])) }
+}
+
+priv fn gray_at(mut p: Pix, i: u64, v: u8) { for c in 0..3u64 { p.px[i * 4 + c] = v } }
+
+/// Moves the fine lines of an outline out of it, using the major lines as a guide.
+pub fn split_details(mut lines: Pix, mut guide: [u8]) {
+    for i in 0..guide.len() {
+        if guide[i] >= 128 {
+            guide[i] = lines.px[i * 4]
+            gray_at(mut lines, i, 255)
+        } else {
+            guide[i] = 255
+        }
+    }
+}
+
+priv fn embed_passes(plan: Plan, press: Press, mut e: Engine, root: str, mut art: Pix, mut pdf: Pdf)
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let lines = Pix { w: art.w, h: art.h, px: art.px.clone() }
+    press.draw(mut e, root, mut lines, .Major)?
+    let details: Vec<u8> = []
+    for i in 0..lines.w * lines.h { details.push_byte(lines.px[i * 4]) }
+    lines.px = art.px.clone()
+    press.draw(mut e, root, mut lines, .Outline)?
+    split_details(mut lines, mut details)
+    plan.embed(mut pdf, lines, 3)
+    for i in 0..details.len() { gray_at(mut lines, i, details[i]) }
+    plan.embed(mut pdf, lines, 4)
+    press.draw(mut e, root, mut art, .Shadows)?
+    plan.embed(mut pdf, art, 5)
+}
+
+pub fn Engine.print(mut e: Engine, root: str, req: std.json.Value, w: u64, h: u64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let plan = Plan.read(need(req, "print")?, w, h)?
+    let source = need(req, "scene")?
+    let scene = Scene.parse(source)?
+    let transfer = scene.style == "transfer"
+    if !transfer && (plan.separate || plan.stroke.is_some()) {
+        fail Bad { message: "Select Stencil to adjust printed lines or separate passes." }
+    }
+    if transfer && !has(source, "stencil") { fail Bad { message: "Missing stencil settings" } }
+    if transfer && plan.separate && scene.stencil.shade == 0.0 { fail Bad { message: "Increase Shadow dots before separating passes." } }
+    let stroke: Option<f32> = match plan.stroke {
+        .Some(mm) => .Some(mm * plan.crop.w.to_f32() / plan.width),
+        .None => .None,
+    }
+    let press = Press { stencil: if transfer { .Some(scene.stencil) } else { .None }, corrections: scene.clone(), stroke }
+    if transfer {
+        scene.style = "original"
+        scene.layers.retain({ l => !l.correction })
+    }
+    let art = scene.render(mut e, root, w, h, false)?
+    let kind = if plan.svg { "svg" } else { "pdf" }
+    let path = "$root/Inkform-${new_id()}.$kind"
+    if plan.svg {
+        press.draw(mut e, root, mut art, .Complete)?
+        write_bytes(path, std.slice.to_vec(std.bytes.of_str(plan.trace(art)?)))?
+        return Obj.new().text("path", path).done()
+    }
+    let pdf = Pdf.new()
+    if plan.separate { embed_passes(plan, press, mut e, root, mut art, mut pdf)? } else {
+        press.draw(mut e, root, mut art, .Complete)?
+        plan.embed(mut pdf, art, 3)
+    }
+    plan.pages(mut pdf)
+    write_bytes(path, pdf.bytes)?
+    Obj.new().text("path", path).done()
+}

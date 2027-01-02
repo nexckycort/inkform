@@ -1,0 +1,76 @@
+namespace ink
+
+/// How far a pin can move, in halves of the design.
+pub const PIN_SHIFT: f32 = 0.22
+
+const FACES: [[u64; 3]; 8] = [
+    [0, 1, 4], [0, 4, 3], [1, 2, 4], [2, 5, 4], [3, 4, 6], [4, 7, 6], [4, 5, 8], [4, 8, 7],
+]
+
+@derive(Copy)
+priv struct Triangle {
+    origin: [f32; 2]
+    inverse: [f32; 4]
+    target: [f32; 2]
+    first: [f32; 2]
+    second: [f32; 2]
+}
+
+@inline(always)
+priv fn delta(a: [f32; 2], b: [f32; 2]) -> [f32; 2] { [a[0] - b[0], a[1] - b[1]] }
+
+priv fn vertex(i: u64) -> [f32; 2] { [(i % 3).to_f32() - 1.0, (i / 3).to_f32() - 1.0] }
+
+priv fn triangle(from: [[f32; 2]; 3], to: [[f32; 2]; 3]) -> Triangle {
+    let b = delta(from[1], from[0])
+    let c = delta(from[2], from[0])
+    let det = b[0] * c[1] - b[1] * c[0]
+    Triangle {
+        origin: from[0],
+        inverse: [c[1] / det, -c[0] / det, -b[1] / det, b[0] / det],
+        target: to[0],
+        first: delta(to[1], to[0]),
+        second: delta(to[2], to[0]),
+    }
+}
+
+pub struct Mesh {
+    forward: Vec<Triangle>
+    inverse: Vec<Triangle>
+}
+
+pub fn Mesh.new(pins: [[f32; 2]; 9]) -> Mesh {
+    let forward: Vec<Triangle> = []
+    let inverse: Vec<Triangle> = []
+    for f in 0..8u64 {
+        let still: [[f32; 2]; 3] = [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+        let moved = still
+        for k in 0..3u64 {
+            let i = FACES[f][k]
+            let v = vertex(i)
+            still[k] = v
+            moved[k] = [v[0] + PIN_SHIFT * pins[i][0], v[1] + PIN_SHIFT * pins[i][1]]
+        }
+        forward.push(triangle(still, moved))
+        inverse.push(triangle(moved, still))
+    }
+    Mesh { forward: move forward, inverse: move inverse }
+}
+
+@inline
+priv fn carry(faces: Vec<Triangle>, p: [f32; 2]) -> Option<[f32; 2]> {
+    for t in faces {
+        let d = delta(p, t.origin)
+        let u = t.inverse[0] * d[0] + t.inverse[1] * d[1]
+        let v = t.inverse[2] * d[0] + t.inverse[3] * d[1]
+        if u < -0.000_001 || v < -0.000_001 || u + v > 1.000_001 { continue }
+        return .Some([
+            t.target[0] + u * t.first[0] + v * t.second[0],
+            t.target[1] + u * t.first[1] + v * t.second[1],
+        ])
+    }
+    .None
+}
+
+pub fn Mesh.source(m: Mesh, p: [f32; 2]) -> Option<[f32; 2]> { carry(m.inverse, p) }
+pub fn Mesh.destination(m: Mesh, p: [f32; 2]) -> Option<[f32; 2]> { carry(m.forward, p) }

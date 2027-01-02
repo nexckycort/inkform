@@ -1,0 +1,16 @@
+[package]
+name = "inkform-driver"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+inkform = { path = "../../../graphics-rs" }
+rten = { version = "0.24.0", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.24.0"
+
+[profile.release]
+opt-level = 3
+strip = "debuginfo"
+
+[workspace]

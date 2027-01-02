@@ -9,6 +9,7 @@ Tattoo editor for iOS and Android. Prioritize canvas responsiveness on mid-range
 - `packages/core` owns immutable scenes, operations, Effect Schema validation and history. Keep it independent of React and platform libraries.
 - `packages/theme` contains interface colors and spacing. `packages/i18n` contains dictionaries. Import workspace packages by name.
 - `packages/graphics-rs` prepares and composites pixels off the main thread. Previews can use downsampled copies. Always export from project sources.
+- `packages/graphics-blood` is an unused experiment. Ignore it unless the task names Blood. Engine changes go in `packages/graphics-rs`.
 - Process artwork locally. Use platform services for explicit share, print and project transfer actions.
 - Report unexpected failures with `reportError` from `src/diagnostics`. Nexo receives diagnostics and feedback only, never artwork or client records. See [ADR 2](docs/adr/0002-error-reports-and-feedback.md).
 

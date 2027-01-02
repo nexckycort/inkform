@@ -1,0 +1,66 @@
+namespace ink.abi
+
+/// Blood has no mutable globals, so the host keeps a handle where the Rust library uses thread locals.
+pub struct Session { engine: ink.Engine, answer: Vec<u8> }
+
+pub fn open(models: str) -> u64 {
+    match std.hot.try_box_new_shared(Session { engine: ink.Engine.new(models), answer: [] }) {
+        .Ok(handle) => handle,
+        .Err(_) => 0,
+    }
+}
+
+pub fn answer(mut s: Session, root: str, request: str) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    s.engine.command(root, request) catch { ink.Bad { message } => ink.Obj.new().text("error", message).done() }
+}
+
+pub fn draw(mut s: Session, root: str, request: str, mut pixels: [u8]) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    (try s.engine.preview(root, request, mut pixels)) is .Ok(_)
+}
+
+@export("ink_open")
+pub fn c_open(models: [u8]) -> u64 { open(std.text.from_utf8_lossy(models)) }
+
+@export("ink_close")
+pub fn c_close(handle: u64) -> bool { std.hot.try_box_drop<Session>(handle) }
+
+/// Takes the session out while it works, so a second call on the same handle fails instead of waiting.
+pub fn command(handle: u64, root: str, request: str) -> Option<str>
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return .None }
+    let text = answer(mut s, root, request).encode()
+    s.answer = std.slice.to_vec(std.bytes.of_str(text))
+    if std.hot.try_box_put<Session>(handle, move s) is .Some(_) { return .None }
+    .Some(text)
+}
+
+pub fn paint(handle: u64, root: str, request: str, mut pixels: [u8]) -> bool
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    let .Some(s) = std.hot.try_box_take<Session>(handle) else { return false }
+    let done = draw(mut s, root, request, mut pixels)
+    std.hot.try_box_put<Session>(handle, move s) is .None && done
+}
+
+/// Runs a command and returns the size of its JSON answer. Copy it with `ink_answer`. Zero means a bad handle.
+@export("ink_command")
+pub fn c_command(handle: u64, root: [u8], request: [u8]) -> u64 {
+    provide { ink.Platform } {
+        match command(handle, std.text.from_utf8_lossy(root), std.text.from_utf8_lossy(request)) { .Some(text) => text.len(), .None => 0 }
+    }
+}
+
+@export("ink_answer")
+pub fn c_answer(handle: u64, mut out: [u8]) -> bool {
+    std.hot.try_with_box<Session, bool>(handle, { s =>
+        if out.len() != s.answer.len() { return false }
+        for i in 0..out.len() { out[i] = s.answer[i] }
+        true
+    }) ?? false
+}
+
+@export("ink_draw")
+pub fn c_draw(handle: u64, root: [u8], request: [u8], mut pixels: [u8]) -> bool {
+    provide { ink.Platform } { paint(handle, std.text.from_utf8_lossy(root), std.text.from_utf8_lossy(request), mut pixels) }
+}

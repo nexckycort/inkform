@@ -1,0 +1,83 @@
+namespace ink
+
+@derive(Copy)
+pub struct Spot {
+    angle: [f32; 2]
+    canvas: [f32; 2]
+    size: [f32; 2]
+    turn: [f32; 2]
+    at: [f32; 2]
+    fit: f32
+    flip: bool
+}
+
+pub struct Placement {
+    spot: Spot
+    wrap: Option<Projection>
+}
+
+pub fn Placement.new(layer: Layer, angle: [f32; 2], canvas: [f32; 2], size: [f32; 2]) -> Placement {
+    let (sn, cs) = radians(layer.rotation).sin_cos()
+    Placement {
+        spot: Spot {
+            angle, canvas, size,
+            turn: [sn, cs],
+            at: [layer.x, layer.y],
+            fit: fmax(layer.scale, 0.01) * fmin(canvas[0] / size[0], canvas[1] / size[1]),
+            flip: layer.flip,
+        },
+        wrap: layer.wrap.projection(size[0], size[1]),
+    }
+}
+
+/// Undoes the canvas tilt and returns a point relative to the center.
+@inline(always)
+pub fn Spot.point(s: Spot, x: u64, y: u64) -> [f32; 2] {
+    let u = (x.to_f32() + 0.5) / s.canvas[0] - 0.5
+    let v = (y.to_f32() + 0.5) / s.canvas[1] - 0.5
+    let yaw = s.angle[0]
+    let pitch = s.angle[1]
+    if yaw == 0.0 && pitch == 0.0 { return [u, v] }
+    let depth = 1.0 - 0.52 * (yaw * u + pitch * v)
+    [u / (depth * (1.0 - 0.25 * yaw.abs())), v / (depth * (1.0 - 0.25 * pitch.abs()))]
+}
+
+@inline(always)
+pub fn Placement.source(p: Placement, at: [f32; 2]) -> Option<[f32; 2]> {
+    let s = p.spot
+    let dx = (at[0] - s.at[0]) * s.canvas[0]
+    let dy = (at[1] - s.at[1]) * s.canvas[1]
+    let sn = s.turn[0]
+    let cs = s.turn[1]
+    let q: [f32; 2] = [(cs * dx + sn * dy) / s.fit, (-sn * dx + cs * dy) / s.fit]
+    if p.wrap is .Some(projection) {
+        match projection.source(q[0], q[1]) {
+            .Some(r) => { q = r },
+            .None => return .None,
+        }
+    }
+    let sx = (if s.flip { -q[0] } else { q[0] }) + s.size[0] * 0.5
+    let sy = q[1] + s.size[1] * 0.5
+    if sx >= 0.0 && sy >= 0.0 && sx < s.size[0] && sy < s.size[1] { .Some([sx, sy]) } else { .None }
+}
+
+/// Expresses lamps from the canvas in the coordinates of this layer's image.
+pub fn Placement.lamps(p: Placement, lights: Vec<Light>) -> Vec<Light> {
+    let s = p.spot
+    let span = s.fit * fmax(s.size[0], s.size[1]) / fmax(s.canvas[0], s.canvas[1])
+    let out: Vec<Light> = []
+    for l in lights {
+        let dx = (l.x * LAMP_REACH - s.at[0]) * s.canvas[0]
+        let dy = (l.y * LAMP_REACH - s.at[1]) * s.canvas[1]
+        let x = (s.turn[1] * dx + s.turn[0] * dy) / s.fit / s.size[0]
+        let y = (-s.turn[0] * dx + s.turn[1] * dy) / s.fit / s.size[1]
+        let z = l.depth()
+        out.push(Light {
+            x: (if s.flip { -x } else { x }) / LAMP_REACH,
+            y: y / LAMP_REACH,
+            z: .Some(if z > 0.0 { z / span } else { z }),
+            ..l
+        })
+    }
+    out
+}

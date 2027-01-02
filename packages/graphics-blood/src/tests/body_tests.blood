@@ -1,0 +1,76 @@
+namespace ink
+
+const SIDE: u64 = 200
+
+priv fn frame(mut lab: Lab, body: std.json.Value) -> Pix needs { std.sys.Fs, std.tasks.Tasks, std.sys.Clock } fails { Bad } {
+    let out = Pix.new(SIDE, SIDE)
+    let root = lab.root.clone()
+    lab.e.preview(root, Obj.new().int("w", SIDE).int("h", SIDE).put("body", body.clone()).done().encode(), mut out.px)?
+    out
+}
+
+priv fn posed(mut lab: Lab, image: str, rotation: f32, around: f32, coverage: f32) -> Pix
+    needs { std.sys.Fs, std.tasks.Tasks, std.sys.Clock } fails { Bad } {
+    let body = parse_json(r#"{"rings":[[0,0.2,0.1,0],[1,0.2,0.1,0]],"height":0.5,"vertical":0.5,"opacity":1,
+        "skin":[200,150,120],"backdrop":[9,9,9]}"#)?
+    let body = with(with(body, "image", jstr(image)), "rotation", jnum(rotation))
+    frame(mut lab, with(with(body, "around", jnum(around)), "coverage", jnum(coverage)))?
+}
+
+priv fn lit_width(p: Pix) -> f32 {
+    let n: f32 = 0.0
+    for x in 0..SIDE { if p.at(x, 20)[0] > 9 { n += 1.0 } }
+    n
+}
+
+test "the turntable wraps ink around the body and hides the far side" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let art = lab.put(Pix.filled(40, 40, gray4(0)))?
+        let m = SIDE / 2
+        let front = posed(mut lab, art, 0.0, 0.0, 0.2)?
+        assert front.at(m, m) == gray4(0)
+        assert front.at(5, 100) == gray4(9)
+        assert front.at(100, 20)[0] > 100
+        assert posed(mut lab, art, 180.0, 0.0, 0.2)?.at(m, m)[0] > 100
+        assert posed(mut lab, art, 180.0, 180.0, 0.2)?.at(m, m)[0] == 0
+        assert posed(mut lab, art, 137.0, 0.0, 1.0)?.at(m, m)[0] == 0
+        let side_view = posed(mut lab, art, 90.0, 0.0, 0.2)?
+        assert near(lit_width(front) / lit_width(side_view), 2.0, 0.1)
+    }
+}
+
+test "shading changes gradually between rings" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let body = parse_json(r#"{"rings":[[0,0.12,0.12,0],[0.25,0.16,0.14,0],[0.5,0.3,0.2,0],[0.75,0.26,0.2,0],[1,0.3,0.2,0]],
+            "rotation":0,"around":0,"coverage":1,"height":1,"vertical":0.5,"opacity":1,"skin":[200,150,120],"backdrop":[0,0,0]}"#)?
+        let image = frame(mut lab, with(body, "image", jstr(lab.put(Pix.new(4, 4))?)))?
+        let worst: f32 = 0.0
+        for y in 20..179u64 { worst = fmax(worst, (image.at(SIDE / 2, y)[0].to_f32() - image.at(SIDE / 2, y + 1)[0].to_f32()).abs()) }
+        assert worst <= 5.0
+    }
+}
+
+test "the turntable rejects invalid shapes" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let body = parse_json(r#"{"image":"1.png","rotation":0,"around":0,"coverage":1,"height":1,"vertical":0.5,
+            "opacity":1,"skin":[1,1,1],"backdrop":[0,0,0]}"#)?
+        for rings in ["[]", "[[1,1,1,0],[0,1,1,0]]", "[[0,0,1,0],[1,1,1,0]]"] {
+            assert (try frame(mut lab, with(body, "rings", parse_json(rings)?))) is .Err(_)
+        }
+    }
+}
+
+test "a new texture replaces the previous one and nothing else" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let ink = Pix.filled(8, 8, gray4(0))
+        let kept = lab.put(ink)?
+        let first = text(body_texture(lab.root, ink)?, "file")?
+        let second = text(body_texture(lab.root, ink)?, "file")?
+        assert !exists("${lab.root}/$first")
+        assert exists("${lab.root}/$second") && exists("${lab.root}/$kept")
+    }
+}

@@ -1,0 +1,174 @@
+namespace ink
+
+priv fn missing(key: str) -> Bad { Bad { message: "Missing field `$key`" } }
+priv fn mistyped(key: str) -> Bad { Bad { message: "Invalid value in `$key`" } }
+
+pub fn parse_json(text: str) -> std.json.Value fails { Bad } {
+    std.json.Value.parse(text) catch {
+        _ => fail Bad { message: "Invalid JSON" },
+    }
+}
+
+/// An absent field and an explicit null mean the same for optional data.
+pub fn field(v: std.json.Value, key: str) -> Option<view std.json.Value> from { v } {
+    if v.get_view(key) is .Some(x) {
+        if !x.is_null() { return .Some(x) }
+    }
+    .None
+}
+
+pub fn has(v: std.json.Value, key: str) -> bool { v.get_view(key) is .Some(_) }
+
+pub fn need(v: std.json.Value, key: str) -> view std.json.Value from { v } fails { Bad } {
+    match v.get_view(key) {
+        .Some(x) => x,
+        .None => fail missing(key),
+    }
+}
+
+priv fn float(v: std.json.Value, key: str) -> f32 fails { Bad } {
+    match v.as_f64() {
+        .Some(x) => x.to_f32(),
+        .None => fail mistyped(key),
+    }
+}
+
+pub fn num(v: std.json.Value, key: str) -> f32 fails { Bad } { float(need(v, key)?, key)? }
+
+/// Serde defaults apply only when the field is absent, so null still fails.
+pub fn num_or(v: std.json.Value, key: str, other: f32) -> f32 fails { Bad } {
+    if has(v, key) { num(v, key)? } else { other }
+}
+
+pub fn num_opt(v: std.json.Value, key: str) -> Option<f32> fails { Bad } {
+    match field(v, key) {
+        .Some(x) => .Some(float(x, key)?),
+        .None => .None,
+    }
+}
+
+pub fn int(v: std.json.Value, key: str) -> u64 fails { Bad } {
+    match need(v, key)?.as_u64() {
+        .Some(n) => if n > 0xffff_ffff { fail mistyped(key) } else { n },
+        .None => fail mistyped(key),
+    }
+}
+
+pub fn index_of(v: std.json.Value, key: str) -> Option<u64> {
+    match v.get_view(key) {
+        .Some(x) => x.as_u64(),
+        .None => .None,
+    }
+}
+
+pub fn text(v: std.json.Value, key: str) -> str fails { Bad } {
+    match need(v, key)?.as_str() {
+        .Some(s) => s,
+        .None => fail mistyped(key),
+    }
+}
+
+pub fn text_opt(v: std.json.Value, key: str) -> Option<str> {
+    match v.get_view(key) {
+        .Some(x) => x.as_str(),
+        .None => .None,
+    }
+}
+
+pub fn text_is(v: std.json.Value, key: str, expected: str) -> bool {
+    match v.get_view(key) {
+        .Some(x) => match x.as_str_view() {
+            .Some(s) => s == expected,
+            .None => false,
+        },
+        .None => false,
+    }
+}
+
+pub fn flag(v: std.json.Value, key: str) -> bool fails { Bad } {
+    match need(v, key)?.as_bool() {
+        .Some(b) => b,
+        .None => fail mistyped(key),
+    }
+}
+
+pub fn flag_or(v: std.json.Value, key: str, other: bool) -> bool fails { Bad } {
+    if has(v, key) { flag(v, key)? } else { other }
+}
+
+/// True only for a literal true, as in `request["draft"] == true`.
+pub fn is_true(v: std.json.Value, key: str) -> bool {
+    match v.get_view(key) {
+        .Some(x) => x.as_bool() ?? false,
+        .None => false,
+    }
+}
+
+pub fn floats(v: std.json.Value, key: str, n: u64) -> Vec<f32> fails { Bad } {
+    if !v.is_array() || v.len() != n { fail mistyped(key) }
+    let out = Vec.with_capacity<f32>(n)
+    for i in 0..n {
+        match v.at_view(i) {
+            .Some(x) => out.push(float(x, key)?),
+            .None => fail mistyped(key),
+        }
+    }
+    out
+}
+
+pub fn pair(v: std.json.Value, key: str) -> [f32; 2] fails { Bad } {
+    let f = floats(need(v, key)?, key, 2)?
+    [f[0], f[1]]
+}
+
+pub fn triple(v: std.json.Value, key: str) -> [f32; 3] fails { Bad } {
+    let f = floats(need(v, key)?, key, 3)?
+    [f[0], f[1], f[2]]
+}
+
+pub fn items(v: std.json.Value, key: str) -> view std.json.Value from { v } fails { Bad } {
+    let x = need(v, key)?
+    if !x.is_array() { fail mistyped(key) }
+    x
+}
+
+/// Builds objects with a fluent chain: `Obj.new().text("file", name).int("width", w).done()`.
+pub struct Obj { o: std.json.ObjectBuilder }
+
+pub fn Obj.new() -> Obj { Obj { o: std.json.object() } }
+pub fn Obj.put(move b: Obj, key: str, move v: std.json.Value) -> Obj {
+    b.o.push(key, v)
+    b
+}
+pub fn Obj.text(move b: Obj, key: str, v: str) -> Obj { Obj.put(move b, key, jstr(v)) }
+pub fn Obj.int(move b: Obj, key: str, v: u64) -> Obj { Obj.put(move b, key, std.json.Value.from_u64(v)) }
+pub fn Obj.num(move b: Obj, key: str, v: f32) -> Obj { Obj.put(move b, key, jnum(v)) }
+pub fn Obj.flag(move b: Obj, key: str, v: bool) -> Obj { Obj.put(move b, key, jbool(v)) }
+pub fn Obj.done(move b: Obj) -> std.json.Value { std.json.ObjectBuilder.finish(move b.o) }
+
+pub fn jstr(v: str) -> std.json.Value { .Str(v.clone()) }
+pub fn jbool(v: bool) -> std.json.Value { .Bool(v) }
+pub fn jnum(v: f32) -> std.json.Value { std.json.Value.from_f64(v.to_f64()) }
+pub fn jlist(move v: Vec<std.json.Value>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new()
+    for x in move v { std.buf.push(mut items, move x) }
+    .List { items: move items }
+}
+pub fn jnums(v: [f32]) -> std.json.Value {
+    let out: Vec<std.json.Value> = []
+    for x in v { out.push(jnum(x)) }
+    jlist(move out)
+}
+
+test "strict fields follow the Rust parser" {
+    let v = parse_json("{\"a\":1,\"b\":null,\"c\":[1,2],\"d\":\"x\",\"e\":1.5}")?
+    assert num(v, "a")? == 1.0
+    assert num_opt(v, "b")? is .None
+    assert pair(v, "c")? == [1.0, 2.0]
+    assert text_is(v, "d", "x")
+    assert (try int(v, "e")) is .Err(_)
+    assert (try num_or(v, "b", 2.0)) is .Err(_)
+    assert num_or(v, "z", 2.0)? == 2.0
+    let o = Obj.new().text("file", "a.png").int("width", 4).done()
+    assert o.encode() == "{\"file\":\"a.png\",\"width\":4}"
+}

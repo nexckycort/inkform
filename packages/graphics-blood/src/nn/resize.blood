@@ -1,0 +1,82 @@
+namespace ink.nn
+
+@derive(Copy, Eq)
+pub enum Place { Half, TorchHalf, Corners, Plain }
+
+@derive(Copy, Eq)
+pub enum Blend { Nearest, Linear }
+
+@derive(Copy)
+priv struct Tap { at: u64, weight: f32 }
+
+/// Source samples and weights for every output position, always `width` of them.
+priv fn taps(from: u64, to: u64, scale: f32, place: Place, blend: Blend) -> Vec<Tap> {
+    let out: Vec<Tap> = []
+    let last = (from - 1).to_f32()
+    for o in 0..to {
+        let p = o.to_f32()
+        let x = match place {
+            .Half => (p + 0.5) / scale - 0.5,
+            .TorchHalf => if to > 1 { (p + 0.5) / scale - 0.5 } else { 0.0 },
+            .Corners => if to > 1 { p * last / (to - 1).to_f32() } else { 0.0 },
+            .Plain => p / scale,
+        }
+        match blend {
+            .Nearest => out.push(Tap { at: ink.clampf(x.floor(), 0.0, last).to_u64(), weight: 1.0 }),
+            .Linear => {
+                let c = ink.clampf(x, 0.0, last)
+                let i = c.to_u64()
+                out.push(Tap { at: i, weight: 1.0 - (c - i.to_f32()) })
+                out.push(Tap { at: ink.umin(i + 1, from - 1), weight: c - i.to_f32() })
+            },
+        }
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn gather_row(row: [f32], taps: [Tap], width: u64, mut out: [f32]) {
+    if width == 2 {
+        for i in 0..out.len() {
+            let (a, b) = (taps[2 * i], taps[2 * i + 1])
+            out[i] = row[a.at] * a.weight + row[b.at] * b.weight
+        }
+        return
+    }
+    for i in 0..out.len() {
+        let sum: f32 = 0.0
+        for t in taps[i * width..(i + 1) * width] { sum += row[t.at] * t.weight }
+        out[i] = sum
+    }
+}
+
+priv fn resize_plane(v: [f32], wide: u64, down: [Tap], across: [Tap], width: u64, mut out: [f32]) {
+    let ow = across.len() / width
+    let row: Vec<f32> = Vec.filled(wide, 0.0)
+    for y in 0..out.len() / ow {
+        for i in 0..wide { row[i] = 0.0 }
+        for t in down[y * width..(y + 1) * width] {
+            add_scaled(t.weight, v, t.at * wide, 1, mut row)
+        }
+        gather_row(row, across, width, mut out[y * ow..(y + 1) * ow])
+    }
+}
+
+/// Resizes the last two axes of an image tensor.
+pub fn resize(x: Tensor, oh: u64, ow: u64, fy: f32, fx: f32, place: Place, blend: Blend) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let (c, h, wide) = (x.dim(1), x.dim(2), x.dim(3))
+    if h == oh && wide == ow { return x.clone() }
+    let v = x.f()?.view_of()
+    let down = taps(h, oh, fy, place, blend)
+    let across = taps(wide, ow, fx, place, blend)
+    let width = down.len() / oh
+    let out: Vec<f32> = Vec.filled(c * oh * ow, 0.0)
+    let some = share(c, 1)
+    std.tasks.par_for_chunks_mut(mut out, some * oh * ow) { i, part =>
+        for q in 0..part.len() / (oh * ow) {
+            let from = (i * some + q) * h * wide
+            resize_plane(v[from..from + h * wide], wide, down, across, width, mut part[q * oh * ow..(q + 1) * oh * ow])
+        }
+    }
+    Tensor.real([1, c, oh, ow], move out)
+}

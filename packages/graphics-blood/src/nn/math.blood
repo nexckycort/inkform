@@ -1,0 +1,163 @@
+namespace ink.nn
+
+@derive(Copy, Eq)
+pub enum Pair { Add, Sub, Mul, Div, Equal }
+
+@inline(always)
+priv fn join(p: Pair, a: f32, b: f32) -> f32 {
+    match p {
+        .Add => a + b,
+        .Sub => a - b,
+        .Mul => a * b,
+        .Div => a / b,
+        .Equal => if a == b { 1.0 } else { 0.0 },
+    }
+}
+
+@overflow(wrap) @inline
+priv fn join_run(p: Pair, a: [f32], pa: u64, sa: u64, b: [f32], pb: u64, sb: u64, mut out: [f32]) {
+    let n = out.len()
+    if sa == 1 && sb == 1 {
+        let x = a[pa..pa + n]
+        let y = b[pb..pb + n]
+        for i in 0..n { out[i] = join(p, x[i], y[i]) }
+    } else if sb == 0 && sa == 1 {
+        let x = a[pa..pa + n]
+        let y = b[pb]
+        for i in 0..n { out[i] = join(p, x[i], y) }
+    } else if sa == 0 && sb == 1 {
+        let x = a[pa]
+        let y = b[pb..pb + n]
+        for i in 0..n { out[i] = join(p, x, y[i]) }
+    } else {
+        for i in 0..n { out[i] = join(p, a[pa + i * sa], b[pb + i * sb]) }
+    }
+}
+
+/// Picks the operation outside the loop so each loop stays free of branches.
+priv fn join_any(p: Pair, a: [f32], pa: u64, sa: u64, b: [f32], pb: u64, sb: u64, mut out: [f32]) {
+    match p {
+        .Add => join_run(.Add, a, pa, sa, b, pb, sb, mut out),
+        .Sub => join_run(.Sub, a, pa, sa, b, pb, sb, mut out),
+        .Mul => join_run(.Mul, a, pa, sa, b, pb, sb, mut out),
+        .Div => join_run(.Div, a, pa, sa, b, pb, sb, mut out),
+        .Equal => join_run(.Equal, a, pa, sa, b, pb, sb, mut out),
+    }
+}
+
+priv fn join_whole(p: Pair, a: i64, b: i64) -> i64 {
+    match p {
+        .Add => a + b,
+        .Sub => a - b,
+        .Mul => a * b,
+        .Div => a / b,
+        .Equal => if a == b { 1 } else { 0 },
+    }
+}
+
+pub fn combine(p: Pair, a: Tensor, b: Tensor) -> Tensor fails { ink.Bad } {
+    let shape = broadcast(a.shape, b.shape)?
+    let sa = repeat_strides(a.shape, shape)
+    let sb = repeat_strides(b.shape, shape)
+    let rank = shape.len()
+    let run: u64 = if rank == 0 { 1 } else { shape[rank - 1] }
+    let la: u64 = if rank == 0 { 0 } else { sa[rank - 1] }
+    let lb: u64 = if rank == 0 { 0 } else { sb[rank - 1] }
+    if a.data is .Whole(x) {
+        let y = b.i()?
+        let out: Vec<i64> = []
+        each_run(shape, sa, sb) { _, i, j =>
+            for k in 0..run { out.push(join_whole(p, x[i + k * la], y[j + k * lb])) }
+        }
+        return Tensor.whole(move shape, move out)
+    }
+    let x = a.f()?
+    let y = b.f()?
+    let out: Vec<f32> = Vec.filled(count(shape), 0.0)
+    each_run(shape, sa, sb) { o, i, j =>
+        join_any(p, x.view_of(), i, la, y.view_of(), j, lb, mut out[o..o + run])
+    }
+    Tensor.real(move shape, move out)
+}
+
+/// Sums or averages over one axis and keeps it with size one.
+pub fn reduce(t: Tensor, axis: i64, mean: bool) -> Tensor fails { ink.Bad } {
+    let x = axis_of(axis, t.shape.len())
+    let (outer, inner) = around(t.shape, x)
+    let size = t.shape[x]
+    let v = t.f()?
+    let scale: f32 = if mean { 1.0 / size.to_f32() } else { 1.0 }
+    let out: Vec<f32> = Vec.filled(outer * inner, 0.0)
+    for o in 0..outer {
+        if inner == 1 {
+            out[o] = total(v.view_of()[o * size..(o + 1) * size]) * scale
+            continue
+        }
+        for k in 0..size {
+            let from = (o * size + k) * inner
+            for i in 0..inner { out[o * inner + i] += v[from + i] }
+        }
+        for i in 0..inner { out[o * inner + i] *= scale }
+    }
+    let shape = t.shape.clone()
+    shape[x] = 1
+    Tensor.real(move shape, move out)
+}
+
+@overflow(wrap)
+priv fn total(v: [f32]) -> f32 {
+    let sum = std.simd.f32x8.splat(0.0)
+    let i: u64 = 0
+    while i + 8 <= v.len() {
+        sum = sum + std.simd.f32x8.load_slice(v, i)
+        i += 8
+    }
+    let r = std.simd.f32x8.reduce_add(sum)
+    while i < v.len() {
+        r += v[i]
+        i += 1
+    }
+    r
+}
+
+pub fn softmax(move t: Tensor) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let n = t.shape[t.shape.len() - 1]
+    let (shape, v) = parts(move t)?
+    let each = share(v.len() / n, 1) * n
+    std.tasks.par_for_chunks_mut(mut v, each) { _, out =>
+        for r in 0..out.len() / n { softmax_row(mut out[r * n..(r + 1) * n]) }
+    }
+    Tensor.real(move shape, move v)
+}
+
+pub fn curve(move t: Tensor, c: Curve) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let (shape, v) = parts(move t)?
+    if v.len() < 32768 {
+        bend_all(c, mut v)
+    } else {
+        let each = share(v.len(), 8)
+        std.tasks.par_for_chunks_mut(mut v, each) { _, out => bend_all(c, mut out) }
+    }
+    Tensor.real(move shape, move v)
+}
+
+/// Turns signed bytes into numbers, with one scale or one for each index of an axis.
+pub fn dequantize(t: Tensor, scale: Tensor, zero: Option<view Tensor>, axis: i64) -> Tensor fails { ink.Bad } {
+    let s = scale.f()?
+    let .Byte(v) = t.data else { fail bad("quantized weights") }
+    let (outer, inner): (u64, u64) = if s.len() == 1 { (1, v.len()) } else { around(t.shape, axis_of(axis, t.shape.len())) }
+    let zeros: Vec<f32> = Vec.filled(s.len(), 0.0)
+    if zero is .Some(z) {
+        if z.data is .Byte(b) {
+            for i in 0..b.len() { zeros[i] = b[i].to_i8().to_f32() }
+        }
+    }
+    let out = Vec.with_capacity<f32>(v.len())
+    for o in 0..outer {
+        for k in 0..s.len() {
+            let from = (o * s.len() + k) * inner
+            for b in v.view_of()[from..from + inner] { out.push((b.to_i8().to_f32() - zeros[k]) * s[k]) }
+        }
+    }
+    Tensor.real(t.shape.clone(), move out)
+}

@@ -1,0 +1,128 @@
+namespace ink
+
+const GRID: u64 = 512
+
+@derive(Copy)
+priv struct Element { cells: u64, center: [f32; 2] }
+
+priv fn spread_pass(cells: [bool], radius: u64, step: u64, count: u64, line: u64, lines: u64) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(cells.len(), false)
+    for l in 0..lines {
+        for i in 0..count {
+            if !cells[l * line + i * step] { continue }
+            for j in sub0(i, radius)..umin(i + radius + 1, count) { out[l * line + j * step] = true }
+        }
+    }
+    out
+}
+
+const FREE: u64 = 0xffff_ffff
+
+priv fn mark(joined: [bool], mut labels: [u64], mut queue: Vec<u64>, label: u64, j: u64) {
+    if joined[j] && labels[j] == FREE {
+        labels[j] = label
+        queue.push(j)
+    }
+}
+
+/// Labels every group of touching cells and measures it.
+priv fn group(cells: [bool], joined: [bool], width: u64, mut labels: [u64]) -> Vec<Element> {
+    let out: Vec<Element> = []
+    let queue: Vec<u64> = []
+    for start in 0..cells.len() {
+        if !joined[start] || labels[start] != FREE { continue }
+        let label = out.len()
+        labels[start] = label
+        queue.push(start)
+        let n: u64 = 0
+        let sx: f32 = 0.0
+        let sy: f32 = 0.0
+        while queue.try_pop() is .Some(i) {
+            let x = i % width
+            if cells[i] {
+                n += 1
+                sx += x.to_f32()
+                sy += (i / width).to_f32()
+            }
+            if x > 0 { mark(joined, mut labels, mut queue, label, i - 1) }
+            if x + 1 < width { mark(joined, mut labels, mut queue, label, i + 1) }
+            if i >= width { mark(joined, mut labels, mut queue, label, i - width) }
+            if i + width < cells.len() { mark(joined, mut labels, mut queue, label, i + width) }
+        }
+        let d = umax(n, 1).to_f32()
+        out.push(Element { cells: n, center: [sx / d, sy / d] })
+    }
+    out
+}
+
+pub fn order(a: f32, b: f32) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+
+/// The largest groups in reading order.
+priv fn choose_elements(all: [Element], limit: u64, size: u64, width: u64) -> Vec<u64> {
+    let ranked: Vec<u64> = Vec.from_fn(all.len(), { i => i })
+    ranked.sort_by({ a, b => all[b].cells.cmp(all[a].cells) })
+    let speck = umax(size / 2000, 4)
+    let kept: Vec<u64> = []
+    for i in ranked.view_of()[0..umin(limit, ranked.len())] { if all[i].cells >= speck { kept.push(i) } }
+    let band = (size / width).to_f32() / 4.0
+    kept.sort_by({ a, b =>
+        let row = order((all[a].center[1] / band).floor(), (all[b].center[1] / band).floor())
+        if row == std.Ordering.Equal { order(all[a].center[0], all[b].center[0]) } else { row }
+    })
+    kept
+}
+
+/// Small leftovers join the closest kept group.
+priv fn owners(all: [Element], kept: [u64]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..all.len() {
+        let best: u64 = 0
+        let low = std.f32.MAX
+        for k in 0..kept.len() {
+            let c = all[kept[k]].center
+            let d = if kept[k] == i { -1.0 } else { square(c[0] - all[i].center[0]) + square(c[1] - all[i].center[1]) }
+            if d < low {
+                low = d
+                best = k
+            }
+        }
+        out.push(best)
+    }
+    out
+}
+
+/// Splits visible marks that do not touch into one mask each, in reading order.
+pub fn separate(source: Pix, mask: Gray, limit: u64) -> Vec<Gray> fails { Bad } {
+    let w = source.w
+    let h = source.h
+    let visible = mask.px.clone()
+    let paper = select_region(source, .None, 0.32) catch { _ => Gray.filled(w, h, 255) }
+    for i in 0..w * h {
+        visible[i] = if source.px[i * 4 + 3] < 8 { 0 } else { bmin(visible[i], paper.px[i]) }
+    }
+    let step = umax(div_ceil(umax(w, h), GRID), 1)
+    let width = div_ceil(w, step)
+    let cells: Vec<bool> = Vec.filled(width * div_ceil(h, step), false)
+    for y in 0..h {
+        for x in 0..w {
+            if visible[y * w + x] >= 64 { cells[y / step * width + x / step] = true }
+        }
+    }
+    let height = cells.len() / width
+    let radius = umax(umax(width, height) / 128, 1)
+    let joined = spread_pass(spread_pass(cells, radius, 1, width, width, height), radius, width, height, 1, width)
+    let labels: Vec<u64> = Vec.filled(cells.len(), FREE)
+    let all = group(cells, joined, width, mut labels)
+    let kept = choose_elements(all, limit, cells.len(), width)
+    if kept.len() < 2 { fail Bad { message: "The marks are connected. Paint an area in Select to extract it." } }
+    let owner = owners(all, kept)
+    let out: Vec<Gray> = []
+    for _ in kept { out.push(Gray.filled(w, h, 0)) }
+    for y in 0..h {
+        for x in 0..w {
+            let label = labels[y / step * width + x / step]
+            if label != FREE { out[owner[label]].px[y * w + x] = visible[y * w + x] }
+        }
+    }
+    out
+}

@@ -1,0 +1,19 @@
+namespace ink
+
+/// Draws a preview into a caller's RGBA buffer.
+pub fn Engine.preview(mut e: Engine, root: str, request: str, mut out: [u8])
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let v = parse_json(request)?
+    if has(v, "body") {
+        draw_body(mut e, root, v, mut out)?
+        return
+    }
+    let s = Scene.parse(need(v, "scene")?)?
+    let w = int(v, "w")?
+    let h = int(v, "h")?
+    let draft = flag(v, "draft")?
+    let _ = s.size(4096)?
+    if w == 0 || h == 0 || umax(w, h) > 2048 || out.len() != w * h * 4 { fail Bad { message: "Invalid preview size" } }
+    let result = s.render(mut e, root, w, h, draft)?
+    let _ = std.slice.copy_bytes(mut out, result.px)
+}

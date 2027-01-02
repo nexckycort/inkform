@@ -1,0 +1,120 @@
+namespace ink
+
+const PAPER_EDGE: f32 = 512.0
+
+/// The white paper around and inside flash, which should stay white under any light.
+pub struct Paper {
+    width: u64
+    height: u64
+    cells: Vec<[f32; 3]>
+}
+
+/// Coverage, closeness to covered paper, and the depth of the paper around a point.
+@inline
+pub fn Paper.at(p: Paper, u: f32, v: f32) -> [f32; 3] { sample3(p.width, p.height, p.cells, u, v) }
+
+priv struct Sheet { cover: Vec<f32>, seed: Vec<f32>, gap: Vec<bool>, framed: bool }
+
+priv fn whites(image: Pix, width: u64, height: u64) -> Vec<u8> {
+    let out = Vec.with_capacity_u8(width * height)
+    for y in 0..height {
+        let sy = ((y.to_f32() + 0.5) / height.to_f32() * image.h.to_f32()).to_u64()
+        for x in 0..width {
+            let p = image.at(((x.to_f32() + 0.5) / width.to_f32() * image.w.to_f32()).to_u64(), sy)
+            out.push_byte(if p[3] > 127 { bmin(bmin(p[0], p[1]), p[2]) } else { 0 })
+        }
+    }
+    out
+}
+
+priv fn blank_regions(white: Vec<u8>, width: u64, height: u64) -> Sheet {
+    let n = width * height
+    let cover: Vec<f32> = Vec.filled(n, 0.0)
+    let seed: Vec<f32> = Vec.filled(n, 0.0)
+    let gap: Vec<bool> = Vec.filled(n, false)
+    let seen: Vec<bool> = Vec.filled(n, false)
+    let queue: Vec<u64> = []
+    let blank: u64 = 0
+    let border: u64 = 0
+    for start in 0..n {
+        let sx = start % width
+        let sy = start / width
+        if sx == 0 || sy == 0 || sx + 1 == width || sy + 1 == height {
+            border += 1
+            if white[start] > 236 { blank += 1 }
+        }
+        if seen[start] || white[start] <= 236 { continue }
+        queue.clear()
+        queue.push(start)
+        seen[start] = true
+        let next: u64 = 0
+        let open = false
+        let pure: u64 = 0
+        while next < queue.len() {
+            let i = queue[next]
+            next += 1
+            let x = i % width
+            let y = i / width
+            open = open || x == 0 || y == 0 || x + 1 == width || y + 1 == height
+            if white[i] > 248 { pure += 1 }
+            let near: [u64; 4] = [
+                if x > 0 { i - 1 } else { n },
+                if x + 1 < width { i + 1 } else { n },
+                if y > 0 { i - width } else { n },
+                if y + 1 < height { i + width } else { n },
+            ]
+            for j in near {
+                if j < n && !seen[j] && white[j] > 236 {
+                    seen[j] = true
+                    queue.push(j)
+                }
+            }
+        }
+        // Gaps between locks of hair are evenly white, unlike highlights on a face.
+        if open || queue.len() > 24 && pure * 10 > queue.len() * 6 {
+            for i in queue {
+                cover[i] = 1.0
+                seed[i] = if open { 1.0 } else { 0.0 }
+                gap[i] = !open
+            }
+        }
+    }
+    Sheet { cover: move cover, seed: move seed, gap: move gap, framed: blank * 2 >= border }
+}
+
+pub fn Paper.find(image: Pix, ground: Surface) -> Option<Paper> {
+    let f = fmin(PAPER_EDGE / umax(image.w, image.h).to_f32(), 1.0)
+    let w = side(image.w, f)
+    let h = side(image.h, f)
+    let sheet = blank_regions(whites(image, w, h), w, h)
+    if !sheet.framed { return .None }
+    let n = w * h
+    let depths = Vec.with_capacity<f32>(n)
+    for i in 0..n {
+        depths.push(ground.behind(((i % w).to_f32() + 0.5) / w.to_f32(), ((i / w).to_f32() + 0.5) / h.to_f32()))
+    }
+    let total: f32 = 0.0
+    let mean: f32 = 0.0
+    let level = Vec.with_capacity<f32>(n)
+    for i in 0..n {
+        total += sheet.seed[i]
+        mean += sheet.seed[i] * depths[i]
+        level.push(sheet.seed[i] * depths[i])
+    }
+    mean /= fmax(total, 1.0)
+    let wide = umax(w, h) / 12
+    box_blur(mut level, w, h, wide)
+    box_blur(mut sheet.seed, w, h, wide)
+    for i in 0..n { level[i] = (level[i] + mean * 0.01) / (sheet.seed[i] + 0.01) }
+    // White areas that stand out from the paper around them belong to the subject.
+    for i in 0..n {
+        let slack: f32 = if sheet.gap[i] { 0.05 } else { 0.12 }
+        sheet.cover[i] *= clampf(2.0 - (depths[i] - level[i]) / slack, 0.0, 1.0)
+    }
+    let near = sheet.cover.clone()
+    box_blur(mut sheet.cover, w, h, 1)
+    box_blur(mut near, w, h, 5)
+    let cells = Vec.with_capacity<[f32; 3]>(n)
+    for i in 0..n { cells.push([fmin(sheet.cover[i] * 4.0, 1.0), fmin(near[i] * 2.5, 1.0), level[i]]) }
+    .Some(Paper { width: w, height: h, cells: move cells })
+}
