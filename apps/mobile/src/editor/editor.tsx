@@ -39,6 +39,7 @@ import {
 } from 'react-native'
 import { pick, run } from '../../modules/inkform-engine/src'
 import { Button, Logo, mint, s } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Text, Pressable, Alert, useLocale } from '../locale'
 import { BodyPreview } from './body-preview'
 import { cleanBrush } from './brush-tools'
@@ -62,8 +63,10 @@ import { Timelapse } from './timelapse'
 import { Angle, BrushTools, Layers, Lighting, Tool, Toolbar } from './tools'
 import { WrapPanel } from './wrap-panel'
 
-const fail = (e: unknown) =>
+const fail = (area: string, e: unknown) => {
+  reportError(area, e)
   Alert.alert('Inkform', e instanceof Error ? e.message : String(e))
+}
 export default function Editor({
   studio,
   root,
@@ -110,7 +113,7 @@ export default function Editor({
   const active = base.layers[index]!
   const original = project.entries[0]!.scene
   useEffect(() => {
-    void run('save', { data: project }).catch(fail)
+    void run('save', { data: project }).catch((e) => fail('save', e))
   }, [project])
   function apply(next: Scene, title: string) {
     preview()
@@ -151,7 +154,7 @@ export default function Editor({
     try {
       await action()
     } catch (e) {
-      fail(e)
+      fail(label, e)
     } finally {
       setBusy('')
     }

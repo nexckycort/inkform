@@ -71,34 +71,64 @@ jobs:
         run: rustup target add aarch64-apple-ios
       - name: Install EAS CLI
         run: npm install --global eas-cli@27.5.0
-      - name: Build with Expo credentials
+      # The key is public but stays out of the repository, so other people's builds do not report to Inkform's Nexo.
+      - name: Add the Nexo key
+        working-directory: apps/mobile
+        env:
+          NEXO_KEY: ${{ vars.NEXO_KEY }}
+        run: |
+          [[ "$NEXO_KEY" == pk_prod_* ]]
+          jq --arg key "$NEXO_KEY" '.build.production.env.NEXO_KEY = $key' eas.json > "$RUNNER_TEMP/eas.json"
+          mv "$RUNNER_TEMP/eas.json" eas.json
+      - id: eas
+        name: Build with Expo credentials
         working-directory: apps/mobile
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           PLATFORM: ${{ matrix.platform }}
           EXT: ${{ matrix.platform == 'ios' && 'ipa' || 'aab' }}
           GRADLE_OPTS: -Dorg.gradle.workers.max=2
+          NEXO_KEY: ${{ vars.NEXO_KEY }}
         run: |
           eas build --local --platform "$PLATFORM" --profile production --non-interactive --output "$RUNNER_TEMP/inkform.$EXT"
           if [ "$EXT" = aab ]; then
             jarsigner -verify "$RUNNER_TEMP/inkform.aab"
             keytool -printcert -jarfile "$RUNNER_TEMP/inkform.aab" | grep -F 'CN=Inkform Upload'
+            unzip -p "$RUNNER_TEMP/inkform.aab" base/assets/index.android.bundle > "$RUNNER_TEMP/bundle"
           else
             python3 ../../scripts/release/verify-ios-sdk.py "$RUNNER_TEMP/inkform.ipa"
+            unzip -p "$RUNNER_TEMP/inkform.ipa" Payload/Inkform.app/main.jsbundle > "$RUNNER_TEMP/bundle"
           fi
+          grep -aqF "$NEXO_KEY" "$RUNNER_TEMP/bundle"
       - uses: actions/upload-artifact@v4
         with:
           name: inkform-${{ github.run_number }}-${{ matrix.platform == 'ios' && 'ipa' || 'aab' }}
           path: ${{ runner.temp }}/inkform.${{ matrix.platform == 'ios' && 'ipa' || 'aab' }}
           retention-days: 14
           if-no-files-found: error
-      - name: Submit to TestFlight
+      - id: testflight
+        name: Submit to TestFlight
         if: matrix.platform == 'ios' && (inputs.submit || github.event_name == 'push')
         env:
           ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: bash scripts/release/testflight.sh
+      - name: Record the build in Nexo
+        if: always()
+        continue-on-error: true
+        working-directory: apps/mobile
+        env:
+          NEXO_URL: ${{ vars.NEXO_URL }}
+          NEXO_SECRET_KEY: ${{ secrets.NEXO_SECRET_KEY }}
+          PLATFORM: ${{ matrix.platform }}
+          BUILT: ${{ steps.eas.outcome }}
+          UPLOADED: ${{ steps.testflight.outcome }}
+        run: |
+          bash ../../scripts/release/report-release.sh build "$PLATFORM" "$BUILT" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$PLATFORM" = ios ]; then
+            bash ../../scripts/release/report-release.sh submission ios "$UPLOADED" >> "$GITHUB_STEP_SUMMARY"
+          fi
   submit-android:
     needs: build
     if: inputs.platform != 'ios' && (inputs.submit || github.event_name == 'push')
@@ -109,3 +139,21 @@ jobs:
     with:
       internal-only: ${{ github.event_name == 'workflow_dispatch' && inputs.internal-only }}
       version: ${{ format('{0}', github.run_number) }}
+  record-android:
+    name: Record the Play upload in Nexo
+    needs: submit-android
+    if: always() && needs.submit-android.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - working-directory: apps/mobile
+        env:
+          NEXO_URL: ${{ vars.NEXO_URL }}
+          NEXO_SECRET_KEY: ${{ secrets.NEXO_SECRET_KEY }}
+          UPLOADED: ${{ needs.submit-android.result }}
+          VERSION_CODE: ${{ needs.submit-android.outputs.version-code }}
+        run: bash ../../scripts/release/report-release.sh submission android "$UPLOADED" "$VERSION_CODE" >> "$GITHUB_STEP_SUMMARY"

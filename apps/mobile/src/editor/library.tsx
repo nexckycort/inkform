@@ -28,6 +28,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { run } from '../../modules/inkform-engine/src'
 import { Button, s } from '../components/ui'
+import { reportError } from '../diagnostics/report-error'
 import { Alert, Pressable, Text, TextInput, useLocale } from '../locale'
 import {
   DetailsForm,
@@ -225,7 +226,8 @@ export function Library({ project, root, load, close }: Props) {
         setItems(result.items)
         setSkipped(result.skipped)
       })
-      .catch(() => {
+      .catch((e) => {
+        reportError('library-list', e)
         if (active)
           setError(
             'Could not read the library. Close and reopen it to try again.'
@@ -246,6 +248,7 @@ export function Library({ project, root, load, close }: Props) {
     try {
       await work()
     } catch (e) {
+      reportError('library', e)
       Alert.alert(
         'Library',
         e instanceof Error ? e.message : 'Could not complete this action.'

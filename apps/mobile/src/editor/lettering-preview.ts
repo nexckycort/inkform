@@ -1,3 +1,5 @@
+import { reportError } from '../diagnostics/report-error'
+
 type Render = () => Promise<unknown>
 
 export function letteringPreview(show: (uri: string | null) => void) {
@@ -12,7 +14,10 @@ export function letteringPreview(show: (uri: string | null) => void) {
     const current = generation
     pending = undefined
     try {
-      const uri = await render().catch(() => null)
+      const uri = await render().catch((e) => {
+        reportError('lettering-preview', e)
+        return null
+      })
       if (current === generation) show(typeof uri === 'string' ? uri : null)
     } finally {
       running = false

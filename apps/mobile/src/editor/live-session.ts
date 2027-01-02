@@ -1,3 +1,5 @@
+import { reportError } from '../diagnostics/report-error'
+
 export type CameraStatus =
   | 'opening'
   | 'tracking'
@@ -35,7 +37,8 @@ export function preparePreview({
       if (!active) return remove(path)
       file = path
       ready(path)
-    } catch {
+    } catch (e) {
+      reportError('live', e)
       if (active) fail(failure)
     }
   }

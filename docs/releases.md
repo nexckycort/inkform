@@ -10,7 +10,7 @@ Run **iOS build check** manually in GitHub Actions to link an unsigned release a
 
 ## Build and distribute
 
-Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.
+Run **Mobile release** in GitHub Actions on main and choose Android, iOS or both. Leave submission off to check a build. The build stops if the repository variable `NEXO_KEY` is missing or its value does not end up in the JavaScript bundle. Builds and uploads are also recorded in [Nexo](adr/0002-error-reports-and-feedback.md). Each successful build keeps a signed artifact for 14 days. EAS increments the version code or build number even for a build that is never submitted.
 
 For internal testing only, select Android and enable both submission and **Limit Google Play submission to internal testing**. This leaves the production track untouched.
 
@@ -58,3 +58,11 @@ The **Mobile release** workflow uploads the signed binary only. Run **Verify App
 1. Run **App Store screenshots** on the release source. Inspect both simulator PNGs in the artifact before choosing `screenshots` and the capture run ID in **Manage App Store release**.
 2. Select `attach` and enter the processed iOS build number. Confirm export compliance, content rights, privacy responses, age rating, pricing and territory availability in App Store Connect. The app declares no non-exempt encryption in Info.plist. Reassess this declaration when adding encryption or changing dependencies.
 3. Select `submit` with the same iOS build number to request review. The initial release is set to publish automatically after approval. Confirm the resulting review state.
+
+## Resolve a native crash
+
+Android frames look like `libinkform.so+0x5f2035`. Take the AAB with the version code in the report's `build` tag, from the workflow artifact or Play Console, and extract the symbols for the device's ABI from `BUNDLE-METADATA/com.android.tools.build.debugsymbols`. Then run `llvm-symbolizer` from the NDK:
+
+```sh
+llvm-symbolizer -f -C --obj=arm64-v8a/libinkform.so.sym 0x5f2035
+```

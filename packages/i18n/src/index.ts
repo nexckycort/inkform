@@ -1,4 +1,5 @@
 import { brushLabels } from './brush.ts'
+import { diagnostics } from './diagnostics.ts'
 import { editor } from './editor.ts'
 import { errors } from './errors.ts'
 import { output } from './export.ts'
@@ -9,6 +10,7 @@ import { timelapse } from './timelapse.ts'
 import { tools } from './tools.ts'
 export const spanish = {
   ...brushLabels,
+  ...diagnostics,
   ...lettering,
   ...timelapse,
   ...editor,
