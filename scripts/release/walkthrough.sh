@@ -12,14 +12,7 @@ curl -fsSL -o "$RUNNER_TEMP/maestro.zip" \
 echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
 unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
 
-# A fresh runner lists no simulators until CoreSimulator finishes creating them.
-for _ in {1..45}; do
-  read -r udid runtime < <(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-[0-9]")) | .key as $runtime | (.key | capture("iOS-(?<v>[0-9-]+)$").v | split("-") | map(tonumber)) as $version | .value[] | select(.name | test("^iPhone [0-9]+ Pro$")) | {udid, $runtime, $version}] | max_by(.version) | select(.) | "\(.udid) \(.runtime)"') || true
-  [[ -n "${udid:-}" ]] && break
-  sleep 4
-done
-[[ -n "${udid:-}" ]] || { echo "::error::No iPhone simulator"; exit 1; }
-echo "Recording on $runtime"
+udid=$(bash "$root/scripts/release/find-simulator.sh" '^iPhone [0-9]+ Pro$')
 xcrun simctl boot "$udid"
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl install "$udid" "$app"

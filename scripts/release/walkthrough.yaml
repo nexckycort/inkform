@@ -104,10 +104,18 @@ appId: cc.evuo.inkform
 - extendedWaitUntil:
     visible: Drag to rotate
     timeout: 60000
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 - swipe:
     start: 25%, 35%
     end: 75%, 35%
     duration: 1500
+- extendedWaitUntil:
+    visible: Pause for the viewer
+    timeout: 2500
+    optional: true
 - tapOn: 360° sleeve
 - swipe:
     start: 75%, 35%

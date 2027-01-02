@@ -73,12 +73,13 @@ jobs:
         run: tar -C "$RUNNER_TEMP/app" -xf "$RUNNER_TEMP/app/Inkform.tar"
       - name: Capture the editor on iPhone and iPad
         if: inputs.capture == 'screenshots'
+        timeout-minutes: 20
         run: |
           xcrun simctl list devices available
           app="$RUNNER_TEMP/app/Inkform.app"
           mkdir -p "$RUNNER_TEMP/screens"
           capture() {
-            udid=$(xcrun simctl list devices available -j | jq -er --arg pattern "$1" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name|test($pattern))][0].udid')
+            udid=$(bash scripts/release/find-simulator.sh "$1")
             xcrun simctl boot "$udid"
             xcrun simctl bootstatus "$udid" -b
             xcrun simctl install "$udid" "$app"
@@ -88,8 +89,8 @@ jobs:
             sips -g pixelWidth -g pixelHeight "$RUNNER_TEMP/screens/$2.png"
             xcrun simctl shutdown "$udid"
           }
-          capture 'iPhone (16|17|18) Pro Max' APP_IPHONE_67
-          capture 'iPad Pro 13-inch' APP_IPAD_PRO_3GEN_129
+          capture '^iPhone [0-9]+ Pro Max$' APP_IPHONE_67
+          capture '^iPad Pro 13-inch' APP_IPAD_PRO_3GEN_129
       - uses: actions/upload-artifact@v4
         if: inputs.capture == 'screenshots'
         with:
