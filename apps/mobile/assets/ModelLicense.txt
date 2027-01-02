@@ -1,4 +1,4 @@
-Inkform on-device subject segmentation
+Inkform on-device subject and skin segmentation
 
 U²-NetP by Xuebin Qin, Zichen Zhang, Chenyang Huang, Masood Dehghan,
 Osmar R. Zaiane and Martin Jagersand.
@@ -6,6 +6,11 @@ https://github.com/xuebinqin/U-2-Net
 ONNX model distributed through rembg by Daniel Gatis
 https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
 The model file is unmodified.
+
+MediaPipe Selfie Multiclass by Google LLC
+https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Multiclass
+Licensed under the Apache License 2.0. Modified for Inkform: converted from
+TFLite to ONNX with weights stored as 8-bit integers.
 
 RTen by Robert Knight and contributors
 https://github.com/robertknight/rten

@@ -28,7 +28,10 @@ fn assets(data: &Value) -> Result<BTreeSet<String>> {
             return Err("Missing layers".into());
         }
         for layer in scene.layers {
-            for name in std::iter::once(layer.file).chain(layer.mask) {
+            for name in std::iter::once(layer.file)
+                .chain(layer.mask)
+                .chain(layer.skin)
+            {
                 let stem = name.strip_suffix(".png").ok_or("Invalid asset")?;
                 if stem != "aurora"
                     && (stem.is_empty()
@@ -142,7 +145,7 @@ fn restore(root: &Path, mut data: Value, input: &mut impl Read) -> Result<Value>
         }
         for entry in data["entries"].as_array_mut().unwrap() {
             for layer in entry["scene"]["layers"].as_array_mut().unwrap() {
-                for field in ["file", "mask"] {
+                for field in ["file", "mask", "skinMask"] {
                     if let Some(old) = layer[field].as_str() {
                         layer[field] = json!(mapping.get(old).ok_or("Missing image")?);
                     }

@@ -14,6 +14,8 @@ use std::{
 pub struct Layer {
     pub file: String,
     pub(crate) mask: Option<String>,
+    #[serde(default, rename = "skinMask")]
+    pub(crate) skin: Option<String>,
     #[serde(default)]
     pub(crate) reference: bool,
     #[serde(default)]
@@ -63,7 +65,7 @@ struct Cache {
     bytes: usize,
 }
 thread_local! { static CACHE:RefCell<Cache> = RefCell::default(); }
-fn read(path: PathBuf) -> Result<Rc<RgbaImage>> {
+pub(crate) fn read(path: PathBuf) -> Result<Rc<RgbaImage>> {
     CACHE.with(|cache| {
         let mut c = cache.borrow_mut();
         if let Some(i) = c.images.iter().position(|entry| entry.0 == path) {
@@ -218,7 +220,7 @@ impl Scene {
             ((self.height as f32 * f).round() as u32).max(1),
         ))
     }
-    pub fn fit_wrap(mut self, root: &Path, index: usize) -> Result<serde_json::Value> {
+    fn photo_below(&mut self, root: &Path, index: usize, limit: u32) -> Result<(Layer, RgbaImage)> {
         if index == 0
             || index >= self.layers.len()
             || !self.layers[index].visible
@@ -229,13 +231,21 @@ impl Scene {
             return Err("Place a visible design over a photo first.".into());
         }
         if self.angle != [0., 0.] {
-            return Err("Auto fit needs a flat background.".into());
+            return Err("Reset the canvas angle to use a flat photo.".into());
         }
-        let (w, h) = self.dimensions(420)?;
+        let (w, h) = self.dimensions(limit)?;
         let design = self.layers.remove(index);
         self.layers.truncate(index);
-        let size = image::image_dimensions(file(root, &design.file)?)?;
         let photo = self.compose(root, w, h, false, false)?;
+        Ok((design, photo))
+    }
+    pub fn skin_mask(mut self, root: &Path, index: usize) -> Result<serde_json::Value> {
+        let (_, photo) = self.photo_below(root, index, 1024)?;
+        brush::skin(root, &photo)
+    }
+    pub fn fit_wrap(mut self, root: &Path, index: usize) -> Result<serde_json::Value> {
+        let (design, photo) = self.photo_below(root, index, 420)?;
+        let size = image::image_dimensions(file(root, &design.file)?)?;
         crate::fit::estimate(
             &photo,
             size,
@@ -373,6 +383,7 @@ impl Scene {
         let [yaw, pitch] = self.angle;
         let flat = yaw == 0. && pitch == 0.;
         let reduced = draft || w < self.width || h < self.height;
+        let mut covered = false;
         for layer in self.layers.iter().filter(|l| {
             l.visible
                 && l.opacity > 0.
@@ -390,6 +401,12 @@ impl Scene {
             };
             let src = load(&layer.file)?;
             let mask = layer.mask.as_deref().map(load).transpose()?;
+            // Without a photo underneath, the same layer is a flat design for print or 3D.
+            let bare = match &layer.skin {
+                Some(name) if covered => Some(read(file(root, name)?)?),
+                _ => None,
+            };
+            covered = true;
             let (sw, sh) = (src.width() as f32, src.height() as f32);
             let (sn, cs) = layer.rotation.to_radians().sin_cos();
             let fit = layer.scale.max(0.01) * (wf / sw).min(hf / sh);
@@ -397,6 +414,7 @@ impl Scene {
             let skin = layer.wrap.surface(output, layer.x, layer.y);
             let identity = flat
                 && skin.is_none()
+                && bare.is_none()
                 && wrap.is_none()
                 && !layer.flip
                 && layer.blend == crate::blend::Mode::Normal
@@ -425,6 +443,17 @@ impl Scene {
                     let depth = 1. - 0.52 * (yaw * u + pitch * v);
                     u /= depth * (1. - 0.25 * yaw.abs());
                     v /= depth * (1. - 0.25 * pitch.abs());
+                }
+                let reveal = match &bare {
+                    Some(m) => {
+                        let (mw, mh) = (m.width() as f32, m.height() as f32);
+                        let at = |n: f32, side: f32| ((n + 0.5) * side - 0.5).clamp(0., side - 1.);
+                        imageops::interpolate_bilinear(&**m, at(u, mw), at(v, mh)).unwrap()[0]
+                    }
+                    None => 255,
+                };
+                if reveal == 0 {
+                    continue;
                 }
                 let (dx, dy) = ((u - layer.x) * wf, (v - layer.y) * hf);
                 let local_x = (cs * dx + sn * dy) / fit;
@@ -474,7 +503,7 @@ impl Scene {
                 let substrate = skin
                     .as_ref()
                     .map_or(*dst, |s| s.apply_at(&mut p, dst, x, y));
-                let a = p[3] as f32 * opacity;
+                let a = p[3] as f32 * opacity * reveal as f32 / 255.;
                 if a == 0. {
                     continue;
                 }

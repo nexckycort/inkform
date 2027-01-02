@@ -125,11 +125,11 @@ fn validate(root: &Path, data: &Value) -> Result<Scene> {
         if scene.layers.is_empty() {
             return Err("Missing project layers".into());
         }
-        for source in scene
-            .layers
-            .iter()
-            .flat_map(|layer| std::iter::once(&layer.file).chain(layer.mask.iter()))
-        {
+        for source in scene.layers.iter().flat_map(|layer| {
+            std::iter::once(&layer.file)
+                .chain(layer.mask.iter())
+                .chain(layer.skin.iter())
+        }) {
             if seen.insert(source.clone()) {
                 let stem = source
                     .strip_suffix(".png")
