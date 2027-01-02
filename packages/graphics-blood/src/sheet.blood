@@ -1,0 +1,100 @@
+namespace ink
+
+// The drawing operators of one printed page.
+
+pub struct Page { text: str = "" }
+
+/// PDF numbers have no exponent and drop a useless fraction.
+pub fn pdf_number(x: f32) -> str {
+    if x == x.round() && x.abs() < 1_000_000.0 { return "${x.to_i64()}" }
+    let s = ""
+    std.text.push_f64_trimmed(mut s, x.to_f64(), 6)
+    s
+}
+
+priv fn Page.op(mut p: Page, name: str, values: [f32]) {
+    for v in values {
+        p.text.push(pdf_number(v))
+        p.text.push(" ")
+    }
+    p.text.push(name)
+    p.text.push("\n")
+}
+
+priv fn Page.line(mut p: Page, a: f32, b: f32, c: f32, d: f32) {
+    p.op("m", [a, b])
+    p.op("l", [c, d])
+}
+
+priv fn Page.art(mut p: Page, s: Plan, x: f32, y: f32, scale: f32) {
+    let width = s.width * scale
+    p.op("q", [])
+    p.op("cm", [if s.mirror { -width } else { width }, 0.0, 0.0, s.height * scale, if s.mirror { x + width } else { x }, y])
+    p.text.push("/Art Do\n")
+    p.op("Q", [])
+}
+
+priv fn Page.words(mut p: Page, text: str, at: f32) {
+    p.text.push("BT\n/F 2.65 Tf\n")
+    p.op("Tm", [1.0, 0.0, 0.0, 1.0, at, 6.0])
+    p.text.push("($text) Tj\nET\n")
+}
+
+/// Cut marks move to the middle of the overlap where another sheet follows.
+priv fn cut(a: f32, next: bool) -> f32 {
+    if !next { a } else if a == MARGIN { a + OVERLAP * 0.5 } else { a - OVERLAP * 0.5 }
+}
+
+priv fn Page.proofs(mut p: Page, s: Plan, across: bool) {
+    let (w, h) = (s.paper_w, s.paper_h)
+    let (length, span) = if across { (w, s.width) } else { (h, s.height) }
+    let offset = (length - 2.55 * span - 12.0) / 2.0
+    for scale in [1.0f32, 0.85, 0.7] {
+        if across {
+            p.art(s, offset, (h - s.height * scale) / 2.0, scale)
+        } else {
+            p.art(s, (w - s.width * scale) / 2.0, h - offset - s.height * scale, scale)
+        }
+        offset += span * scale + 6.0
+    }
+}
+
+priv fn Plan.label(s: Plan, col: u64, row: u64, pass: str) -> str {
+    let flip = if s.mirror { "   /   Mirrored" } else { "" }
+    if s.proofs.is_some() { return "Inkform   Sizes 100%, 85%, 70%$flip   /   Actual size 100%" }
+    let overlap = if s.cols * s.rows > 1 { "   /   8 mm overlap" } else { "" }
+    "Inkform $pass   Row ${row + 1} of ${s.rows}    Column ${col + 1} of ${s.cols}$overlap$flip   /   Actual size 100%"
+}
+
+pub fn Plan.sheet(s: Plan, col: u64, row: u64, pass: str) -> str {
+    let p = Page {}
+    let (w, h) = (s.paper_w, s.paper_h)
+    let pt: f32 = 72.0 / 25.4
+    let x = (s.cols.to_f32() * s.step_x + OVERLAP - s.width) * 0.5 + MARGIN - col.to_f32() * s.step_x
+    let top = (s.rows.to_f32() * s.step_y + OVERLAP - s.height) * 0.5 + MARGIN - row.to_f32() * s.step_y
+    p.op("cm", [pt, 0.0, 0.0, pt, 0.0, 0.0])
+    p.op("q", [])
+    p.op("re", [MARGIN, MARGIN, w - 2.0 * MARGIN, h - 2.0 * MARGIN])
+    p.op("W", [])
+    p.op("n", [])
+    if s.proofs is .Some(across) { p.proofs(s, across) } else { p.art(s, x, h - top - s.height, 1.0) }
+    p.op("Q", [])
+    p.op("w", [0.18])
+    for k in 0..2u64 {
+        let u = if k == 0 { cut(MARGIN, col > 0) } else { cut(w - MARGIN, col + 1 < s.cols) }
+        p.line(u, MARGIN - 3.0, u, MARGIN)
+        p.line(u, h - MARGIN, u, h - MARGIN + 3.0)
+    }
+    for k in 0..2u64 {
+        let v = if k == 0 { cut(MARGIN, row + 1 < s.rows) } else { cut(h - MARGIN, row > 0) }
+        p.line(MARGIN - 3.0, v, MARGIN, v)
+        p.line(w - MARGIN, v, w - MARGIN + 3.0, v)
+    }
+    p.line(w - 62.0, 6.0, w - 62.0, 8.0)
+    p.line(w - 62.0, 7.0, w - 12.0, 7.0)
+    p.line(w - 12.0, 6.0, w - 12.0, 8.0)
+    p.op("S", [])
+    p.words(s.label(col, row, pass), MARGIN)
+    p.words("50 mm", w - 73.0)
+    p.text
+}

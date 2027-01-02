@@ -1,0 +1,108 @@
+namespace ink.driver
+
+// Runs the same job file as the Rust driver. Each line holds kind, width, height and request.
+
+struct Job { draw: bool, w: u64, h: u64, request: str }
+
+fn jobs(text: str) -> Vec<Job> {
+    let out: Vec<Job> = []
+    for line in text.split("\n") {
+        let p = line.split("\t")
+        if p.len() < 4 { continue }
+        out.push(Job {
+            draw: p[0] == "draw",
+            w: std.num.parse_u64(p[1]) ?? 0,
+            h: std.num.parse_u64(p[2]) ?? 0,
+            request: p[3].clone(),
+        })
+    }
+    out
+}
+
+fn run(mut e: ink.Engine, root: str, job: Job, mut pixels: Vec<u8>) -> str
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
+    if job.draw {
+        pixels.resize_u8(job.w * job.h * 4, 0)
+        e.preview(root, job.request, mut pixels) catch { ink.Bad { message } => return "{\"error\":\"$message\"}" }
+        return "true"
+    }
+    let out = e.command(root, job.request) catch { ink.Bad { message } => return "{\"error\":\"$message\"}" }
+    out.encode()
+}
+
+fn say(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) catch { _ => () }
+}
+
+/// Times one network alone and writes its raw output.
+fn net(args: Vec<str>) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { ink.Bad } {
+    let bytes = ink.read_bytes(args[1])?
+    let shape: Vec<u64> = []
+    for n in args[2].split(",") { shape.push(std.num.parse_u64(n) ?? 0) }
+    let raw = ink.read_bytes(args[3])?
+    let data: Vec<f32> = []
+    for i in 0..raw.len() / 4 {
+        let word: u32 = 0
+        for k in 0..4u64 { word |= raw[i * 4 + k].to_u32() << (8 * k).to_u32() }
+        data.push(std.f32.from_bits(word))
+    }
+    let last: Vec<u8> = []
+    for _ in 0..std.num.parse_u64(args[4]) ?? 1 {
+        let t = std.sys.Clock.now()
+        let model = ink.nn.Model.load(bytes)?
+        let loaded = std.sys.Clock.now()
+        let (_, out) = ink.nn.parts(model.run(ink.nn.Tensor.real(shape.clone(), data.clone()))?)?
+        let done = std.sys.Clock.now()
+        say("load ${loaded - t} run ${done - loaded}")
+        last = []
+        for v in out {
+            let word = v.to_bits()
+            for k in 0..4u32 { last.push(((word >> (8 * k)) & 255).to_u8()) }
+        }
+    }
+    ink.write_bytes(args[5], last)?
+}
+
+pub fn main() -> u8 needs { std.sys.Env } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 6 && args[0] == "net" {
+            net(args) catch { ink.Bad { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 1
+            } }
+            say("rss ${std.perf.peak_rss_bytes() ?? 0}")
+            return 0
+        }
+        if args.len() < 4 {
+            std.sys.Stdio.eprintln("usage: run ROOT JOBS OUT | bench ROOT JOBS REPS | net MODEL SHAPE INPUT REPS OUT")
+            return 2
+        }
+        let text = std.sys.Fs.read_text(args[2]) catch { _ => return 2 }
+        let list = jobs(text)
+        let root = args[1].clone()
+        let e = ink.Engine.new(std.sys.Env.var("INK_MODELS") ?? "models")
+        let pixels: Vec<u8> = []
+        if args[0] == "run" {
+            for i in 0..list.len() {
+                let answer = run(mut e, root, list[i], mut pixels)
+                let out = args[3].clone()
+                try std.sys.Fs.write("$out/$i.json", std.bytes.of_str(answer))
+                if list[i].draw { try std.sys.Fs.write("$out/$i.raw", pixels) }
+            }
+            return 0
+        }
+        let reps = std.num.parse_u64(args[3]) ?? 1
+        let report = ""
+        for r in 0..reps {
+            for i in 0..list.len() {
+                let t = std.sys.Clock.now()
+                let _ = run(mut e, root, list[i], mut pixels)
+                report.push("$r $i ${std.sys.Clock.now() - t}\n")
+            }
+        }
+        report.push("rss ${std.perf.peak_rss_bytes() ?? 0}\n")
+        try std.sys.Stdio.write_out(std.bytes.of_str(report))
+        0
+    }
+}

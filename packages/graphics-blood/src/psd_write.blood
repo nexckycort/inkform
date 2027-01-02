@@ -1,0 +1,115 @@
+namespace ink
+
+priv fn push_text(mut out: Vec<u8>, text: str) { out.push_bytes(std.bytes.of_str(text)) }
+
+priv fn pad4(mut out: Vec<u8>) { while out.len() % 4 != 0 { out.push_byte(0) } }
+
+/// The name in both forms Photoshop reads.
+priv fn name_blocks(name: str) -> Vec<u8> {
+    let plain: Vec<u8> = []
+    let units: Vec<u16> = []
+    for c in std.text.chars(name) {
+        let code: u32 = c
+        if plain.len() < 255 { plain.push_byte(if code < 128 { code.to_u8() } else { '?' }) }
+    }
+    for u in std.utf16.utf8_to_utf16(name) { if units.len() < 255 { units.push(u) } }
+    if units.len() == 255 && std.utf16.is_high_surrogate(units[254]) { units.truncate(254) }
+    let out: Vec<u8> = Vec.zeroed_u8(8)
+    out.push_byte(plain.len().to_u8())
+    out.push_bytes(plain)
+    pad4(mut out)
+    push_text(mut out, "8BIMluni")
+    push_be(mut out, (4 + 2 * units.len() + 3) / 4 * 4, 4)
+    push_be(mut out, units.len(), 4)
+    for u in units { push_be(mut out, u.to_u64(), 2) }
+    pad4(mut out)
+    out
+}
+
+priv fn layer_record(mut out: Vec<u8>, name: str, l: Layer, w: u64, h: u64) {
+    push_be(mut out, 0, 8)
+    push_be(mut out, h, 4)
+    push_be(mut out, w, 4)
+    push_be(mut out, 4, 2)
+    for channel in [65535u64, 0, 1, 2] {
+        push_be(mut out, channel, 2)
+        push_be(mut out, w * h + 2, 4)
+    }
+    push_text(mut out, "8BIMnorm")
+    out.push_bytes([(l.opacity.to_f64() * 255.0).round().to_u8(), 0, if l.visible { 0 } else { 2 }, 0])
+    let extra = name_blocks(name)
+    push_be(mut out, extra.len(), 4)
+    out.push_bytes(extra)
+}
+
+priv fn write_plane(fd: std.os.Fd, p: Pix, channel: u64) needs { std.sys.Fs } fails { Bad } {
+    let out = Vec.with_capacity_u8(p.w * p.h)
+    for i in 0..p.w * p.h { out.push_byte(p.px[i * 4 + channel]) }
+    write_part(fd, out)?
+}
+
+priv fn write_psd(mut e: Engine, root: str, fd: std.os.Fd, s: Scene, names: [str]) needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let size = s.size(4096)?
+    let (w, h) = (size[0], size[1])
+    let count = s.layers.len()
+    let records: Vec<u8> = []
+    for i in 0..count { layer_record(mut records, names[i], s.layers[i], w, h) }
+    let planes = 4 * w * h
+    let info = 2 + records.len() + count * (planes + 8)
+    if info + planes + 48 > 256 * 1024 * 1024 { fail Bad { message: "PSD exceeds 256 MiB. Reduce the canvas or layer count." } }
+    let out: Vec<u8> = []
+    push_text(mut out, "8BPS")
+    push_be(mut out, 1, 2)
+    push_be(mut out, 0, 6)
+    push_be(mut out, 4, 2)
+    push_be(mut out, h, 4)
+    push_be(mut out, w, 4)
+    push_be(mut out, 8, 2)
+    push_be(mut out, 3, 2)
+    push_be(mut out, 0, 8)
+    push_be(mut out, info + 8, 4)
+    push_be(mut out, info, 4)
+    push_be(mut out, 65536 - count, 2)
+    out.push_bytes(records)
+    write_part(fd, out)?
+    for l in s.layers {
+        let single = s.clone()
+        let only = l.clone()
+        only.opacity = 1.0
+        only.visible = true
+        single.layers = [move only]
+        let p = single.transparent(mut e, root, w, h, false)?
+        for channel in [3u64, 0, 1, 2] {
+            write_part(fd, [0, 0])?
+            write_plane(fd, p, channel)?
+        }
+    }
+    write_part(fd, [0, 0, 0, 0, 0, 0])?
+    let whole = s.clone()
+    let p = whole.transparent(mut e, root, w, h, false)?
+    // Photoshop stores the merged RGB preview matted against white.
+    for i in 0..w * h {
+        let alpha = p.px[i * 4 + 3].to_u32()
+        for c in 0..3u64 { p.px[i * 4 + c] = (255 - ((255 - p.px[i * 4 + c].to_u32()) * alpha + 127) / 255).to_u8() }
+    }
+    for channel in 0..4u64 { write_plane(fd, p, channel)? }
+}
+
+pub fn Engine.export_psd(mut e: Engine, root: str, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let v = need(req, "scene")?
+    let s = Scene.parse(v)?
+    let list = items(v, "layers")?
+    let names: Vec<str> = []
+    for i in 0..list.len() {
+        let .Some(l) = list.at_view(i) else { continue }
+        if !is_true(l, "reference") { names.push(text_opt(l, "name") ?? "Layer") }
+    }
+    s.layers.retain({ l => !l.reference })
+    if s.layers.len() == 0 { fail Bad { message: "Add a non-reference layer before exporting." } }
+    let path = "$root/Inkform-${new_id()}.psd"
+    let fd = create_new(path)?
+    let result = try write_psd(mut e, root, fd, s, names)
+    settle(path, move fd, result)?
+    Obj.new().text("path", path).done()
+}

@@ -1,0 +1,151 @@
+namespace ink
+
+test "print planning and the mirrored PDF share sheet geometry" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let spec = parse_json(r#"{"axis":"width","paper":"A4","millimeters":350,"mirror":true}"#)?
+        let grid = lab.call("layout", with(on(one("1.png", 100, 150)), "print", spec))?
+        assert int(grid, "cols")? == 2 && int(grid, "rows")? == 2
+        assert num(grid, "stepX")? == 178.0 && num(grid, "stepY")? == 265.0
+        assert num(grid, "height")? == 525.0
+        let art = lab.put(Pix.filled(100, 150, [1, 2, 3, 255]))?
+        let pdf = lab.export_bytes(one(art, 100, 150), spec)?
+        assert std.bytes.starts_with(pdf, std.bytes.of_str("%PDF-"))
+        assert hits(pdf, "/Art Do") == 4
+        assert hits(pdf, "/Subtype /Image") == 1
+        assert hits(pdf, "-350 0 0 525") == 4
+        assert hits(pdf, "50 mm") == 4
+        assert hits(pdf, "Row 2 of 2    Column 2 of 2") == 1
+    }
+}
+
+test "print limits orientation and exact paper edges" {
+    let spec = parse_json(r#"{"axis":"height","paper":"Letter","millimeters":127,"mirror":false}"#)?
+    let plan = Plan.read(spec, 1000, 500)?
+    assert plan.width == 254.0 && plan.ppi == 100
+    assert plan.cols == 1 && plan.rows == 1
+    assert near(plan.paper_w, 279.4, 0.001)
+    let spec = with(spec, "paper", jstr("A4"))
+    let plan = Plan.read(with(spec, "millimeters", jnum(273.0)), 186, 273)?
+    assert plan.cols == 1 && plan.rows == 1
+    for invalid in [0.0f32, 9.0, 1500.0, 1501.0] {
+        assert (try Plan.read(with(spec, "millimeters", jnum(invalid)), 100, 100)) is .Err(_)
+    }
+}
+
+test "trimming uses ink dimensions and keeps the canvas" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        assert (try ink_bounds(Pix.filled(200, 300, gray4(255)))) is .Err(_)
+        let img = draw(200, 300, { x, y => gray4(if within(x, 30, 130) && within(y, 50, 250) { 0 } else { 255 }) })
+        let file = lab.put(img)?
+        let state = one(file, 200, 300)
+        let crop = lab.call("bounds", on(state))?
+        assert same(crop, parse_json(r#"{"x":30,"y":50,"width":100,"height":200}"#)?)
+        let spec = with(parse_json(r#"{"axis":"width","paper":"A4","millimeters":120,"mirror":false}"#)?, "crop", crop)
+        assert Plan.read(spec, 200, 300)?.height == 240.0
+        let pdf = lab.export_bytes(state, spec)?
+        assert hits(pdf, "/Width 100") == 1 && hits(pdf, "/Height 200") == 1
+        assert lab.open(file)?.px == img.px
+        assert (try Plan.read(edit(spec, "crop/x", jnum(101.0)), 200, 300)) is .Err(_)
+    }
+}
+
+priv fn cutout(mut lab: Lab, data: std.json.Value, ink: bool) -> Pix
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = lab.call("export", with(with(on(data), "transparent", jbool(true)), "inkOnly", jbool(ink)))?
+    open_pix(text(out, "path")?)?
+}
+
+test "transparent exports keep alpha and masks before flattening" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let src = Pix.filled(2, 1, [16, 80, 240, 128])
+        let plain = with(layer_json(lab.put(src)?), "flip", jbool(true))
+        let mask = lab.put(draw(2, 1, { x, _ => if x == 0 { [0, 0, 0, 0] } else { [128, 128, 128, 128] } }))?
+        let data = scene_json(2, 1, [with(plain, "mask", jstr(mask))])
+        let result = cutout(mut lab, data, false)?
+        assert result.at(0, 0) == [16, 80, 240, 64]
+        assert result.at(1, 0)[3] == 0
+        let white = lab.render(data, 2, 1, false)?
+        let recomposed = Pix.filled(2, 1, gray4(255))
+        overlay(mut recomposed, cutout(mut lab, data, true)?)
+        for i in 0..8u64 { assert bmax(white.px[i], recomposed.px[i]) - bmin(white.px[i], recomposed.px[i]) <= 1 }
+        assert cutout(mut lab, edit(data, "layers/0/mask", .Null), false)?.px == src.px
+    }
+}
+
+test "upscaling uses local artwork and keeps the source" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let original = Pix.filled(32, 24, [21, 65, 98, 255])
+        let name = lab.put(original)?
+        for c in [[32u64, 24, 64, 48], [3, 3072, 4, 4096]] {
+            let result = lab.call("upscale", on(one(name, c[0], c[1])))?
+            assert int(result, "width")? == c[2] && int(result, "height")? == c[3]
+            let resized = lab.open(text(result, "file")?)?
+            assert resized.w == c[2] && resized.h == c[3]
+            if c[0] == 32 { assert resized.at(32, 24) == original.at(16, 12) }
+        }
+        assert (try lab.call("upscale", on(one(name, 4096, 4)))) is .Err(_)
+        assert lab.open(name)?.px == original.px
+    }
+}
+
+test "the body preview uses visible ink and leaves exports full size" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let scene = one(lab.put(draw(2160, 64, { x, _ => gray4(if x < 1080 { 0 } else { 255 }) }))?, 2160, 64)
+        let body = with(on(scene), "bodyPreview", jbool(true))
+        let texture = open_pix(text(lab.call("export", body)?, "path")?)?
+        assert texture.w == 1080 && texture.h == 32
+        assert texture.at(100, 16)[3] == 255
+        assert texture.at(900, 16)[3] == 0
+        let hidden = edit(scene, "layers/0/visible", jbool(false))
+        assert (try lab.call("export", with(body, "scene", hidden))) is .Err(_)
+        let full = lab.export(hidden)?
+        assert full.w == 2160 && full.h == 64
+    }
+}
+
+test "the lettering preview and the saved layer use identical pixels" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let path = "${lab.root}/source.png"
+        save_png(path, Pix.filled(120, 40, [12, 24, 48, 180]))?
+        let req = Obj.new().text("path", path).num("curve", 0.6).num("warp", -0.4).flag("preview", true).done()
+        for _ in 0..3u64 { lab.call("lettering", req)? }
+        let preview = lab.call("lettering", req)?
+        assert count_files("${lab.root}/lettering-preview") == 2
+        let layer = lab.call("lettering", with(req, "preview", jbool(false)))?
+        let saved = lab.open(text(layer, "file")?)?
+        assert saved.px == open_pix(text(preview, "path")?)?.px
+        assert saved.w == 120 && saved.h > 40
+        assert (try lab.call("lettering", with(req, "warp", jnum(1.1)))) is .Err(_)
+    }
+}
+
+priv fn rows(p: Pix, x: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for y in 0..p.h { if p.at(x, y)[3] > 0 { out.push(y) } }
+    out
+}
+
+test "lettering bends both ways and warps without cutting edges" {
+    let src = draw(101, 31, { _, y => if within(y, 10, 21) { gray4(0) } else { [0, 0, 0, 0] } })
+    assert bend_text(draw(101, 31, { x, y => src.at(x, y) }), 0.0, 0.0).px == src.px
+    for curve in [-1.0f32, 1.0] {
+        for warp in [-1.0f32, 1.0] {
+            let img = bend_text(draw(101, 31, { x, y => src.at(x, y) }), curve, warp)
+            let edge = rows(img, 0)
+            let mid = rows(img, 50)
+            assert edge == rows(img, 100)
+            assert (mid.len() > edge.len()) == (warp > 0.0)
+            assert (mid[0] < edge[0]) == (curve > 0.0)
+            for x in 0..101u64 {
+                let span = rows(img, x)
+                assert span[0] > 0 && span[span.len() - 1] < img.h - 1
+            }
+        }
+    }
+}

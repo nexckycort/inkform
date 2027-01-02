@@ -1,0 +1,70 @@
+namespace ink
+
+// The image package writes RGBA files only. Masks need one channel and videos need frames.
+
+pub fn push_be(mut out: Vec<u8>, v: u64, n: u64) {
+    for i in 0..n { out.push_byte((v >> (8 * (n - 1 - i)) & 255).to_u8()) }
+}
+
+pub fn png_chunk(mut out: Vec<u8>, kind: str, data: [u8]) {
+    push_be(mut out, data.len(), 4)
+    let from = out.len()
+    out.push_bytes(std.bytes.of_str(kind))
+    out.push_bytes(data)
+    push_be(mut out, std.hash.crc32(out.view_of()[from..]).to_u64(), 4)
+}
+
+pub fn png_start(mut out: Vec<u8>, w: u64, h: u64, color: u8) {
+    out.push_bytes([0x89, 'P', 'N', 'G', 13, 10, 26, 10])
+    let head: Vec<u8> = []
+    push_be(mut head, w, 4)
+    push_be(mut head, h, 4)
+    head.push_bytes([8, color, 0, 0, 0])
+    png_chunk(mut out, "IHDR", head)
+}
+
+/// Compresses rows that hold their difference from the row above.
+pub fn png_rows(px: [u8], line: u64) -> Vec<u8> {
+    let raw = Vec.with_capacity_u8(px.len() + px.len() / line)
+    for y in 0..px.len() / line {
+        let row = px[y * line..(y + 1) * line]
+        if y == 0 {
+            raw.push_byte(0)
+            raw.push_bytes(row)
+            continue
+        }
+        raw.push_byte(2)
+        let above = px[(y - 1) * line..y * line]
+        for i in 0..line { raw.push_byte(row[i].wrapping_sub(above[i])) }
+    }
+    std.compress.deflate.deflate_zlib_level(raw, 3)
+}
+
+pub fn gray_png(p: Gray) -> Vec<u8> {
+    let out: Vec<u8> = []
+    png_start(mut out, p.w, p.h, 0)
+    png_chunk(mut out, "IDAT", png_rows(p.px, p.w))
+    png_chunk(mut out, "IEND", [])
+    out
+}
+
+/// Saves a mask with a small copy for previews.
+pub fn save_mask(root: str, mask: Gray) -> str needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let name = "${new_id()}.png"
+    let path = file(root, name)?
+    write_bytes(path, gray_png(mask))?
+    let edge = umax(mask.w, mask.h)
+    if edge > 1080 {
+        let f = 1080.0 / edge.to_f32()
+        write_bytes(with_extension(path, "preview.png"), gray_png(mask.resize(side(mask.w, f), side(mask.h, f), .Triangle)))?
+    }
+    name
+}
+
+test "gray files decode to the same values" {
+    let g = Gray.filled(7, 5, 9)
+    for i in 0..35u64 { g.px[i] = (i * 7).to_u8() }
+    let p = to_gray(decode(gray_png(g))?)
+    assert p.w == 7 && p.h == 5
+    assert p.px == g.px
+}

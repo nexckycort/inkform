@@ -1,0 +1,182 @@
+namespace ink
+
+priv fn shelf() -> (Lab, std.json.Value) needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let lab = Lab.new()?
+    let entries: Vec<std.json.Value> = []
+    for name in ["1.png", "2.png"] {
+        save_png("${lab.root}/$name", Pix.filled(2, 3, [10, 20, 30, 255]))?
+        entries.push(Obj.new().text("title", "Edit").put("scene", one(name, 2, 3)).done())
+    }
+    let data = Obj.new().int("version", 1).int("index", 0).put("entries", jlist(move entries)).done()
+    write_json("${lab.root}/studio.json", data)?
+    let details = parse_json(r#"{"name":"Rose","client":"Kai","contact":"","notes":"","placement":"Back","flash":"",
+        "appointment":"","currency":"USD","budget":"","quote":"20.25","deposit":"10"}"#)?
+    (move lab, Obj.new().text("action", "save").put("data", data).put("details", details).done())
+}
+
+priv fn by_id(action: str, id: std.json.Value) -> std.json.Value { Obj.new().text("action", action).put("id", id.clone()).done() }
+
+test "flash fields round trip alongside older records" {
+    provide { Bench } {
+        let (lab, req) = shelf()?
+        let old = lab.call("library", req)?
+        let req = edit(edit(with(req, "parent", dig(old, "item/id")), "details/category", jstr("Flowers")), "details/tags", jstr("rose,blackwork"))
+        let saved = lab.call("library", req)?
+        let opened = lab.call("library", by_id("open", dig(saved, "item/id")))?
+        assert same(dig(opened, "item/details"), dig(req, "details"))
+        let long = "xxxxxxxxxxx".repeat(11)
+        assert (try lab.call("library", edit(req, "details/tags", jstr(long)))) is .Err(_)
+        assert (try lab.call("library", edit(req, "details/tags", jnum(42.0)))) is .Err(_)
+        let list = lab.call("library", parse_json(r#"{"action":"list"}"#)?)?
+        assert dig(list, "items").len() == 2
+        assert int(list, "skipped")? == 0
+    }
+}
+
+test "records can be saved versioned approved duplicated and deleted" {
+    provide { Bench } {
+        let (lab, req) = shelf()?
+        let first = dig(lab.call("library", req)?, "item")
+        let key = dig(first, "id")
+        let dir = "${lab.root}/library/${text(first, "id")?}"
+        assert image_size("$dir/preview.png")? == [2, 3]
+        assert same(dig(lab.call("library", with(req, "recover", jbool(true)))?, "item"), first)
+        let approval = with(by_id("approve", key), "signer", jstr("Kai"))
+        assert text(dig(lab.call("library", approval)?, "item/approval"), "signer")? == "Kai"
+        assert (try lab.call("library", approval)) is .Err(_)
+        let copy = dig(lab.call("library", req)?, "item")
+        assert text(copy, "series")? != text(first, "series")?
+        assert dig(copy, "approval") is .Null
+        let newer = edit(with(req, "parent", key), "data/index", jint(1))
+        let next = dig(lab.call("library", newer)?, "item")
+        assert text(next, "series")? == text(first, "series")?
+        assert int(next, "revision")? == 2
+        assert dig(next, "approval") is .Null
+        assert dig(lab.call("library", parse_json(r#"{"action":"list"}"#)?)?, "items").len() == 3
+        let autosave = parse_json(read_text("${lab.root}/studio.json")?)?
+        assert int(autosave, "index")? == 0
+        assert same(dig(lab.call("library", by_id("open", key))?, "data"), autosave)
+        lab.call("library", by_id("delete", key))?
+        assert !exists(dir)
+        assert (try lab.call("library", by_id("open", key))) is .Err(_)
+        assert int(dig(lab.call("library", by_id("open", dig(next, "id")))?, "data"), "index")? == 1
+        assert exists("${lab.root}/1.png") && exists("${lab.root}/2.png")
+    }
+}
+
+test "masked redo sources are required and kept" {
+    provide { Bench } {
+        let (lab, req) = shelf()?
+        let req = edit(edit(edit(req, "data/version", jint(5)), "data/entries/1/scene/width", jint(4096)), "data/entries/1/scene/layers/0/mask", jstr("3.png"))
+        assert (try lab.call("library", req)) is .Err(_)
+        write_bytes("${lab.root}/3.png", read_bytes("${lab.root}/1.png")?)?
+        let key = dig(lab.call("library", req)?, "item/id")
+        assert same(dig(lab.call("library", by_id("open", key))?, "data"), dig(req, "data"))
+        lab.call("library", by_id("delete", key))?
+        assert exists("${lab.root}/3.png")
+    }
+}
+
+test "failures keep the autosave and unknown records" {
+    provide { Bench } {
+        let (lab, req) = shelf()?
+        let dir = "${lab.root}/library"
+        make_dir("$dir/20")?
+        make_dir("$dir/.save-10")?
+        write_bytes("$dir/20/record.json", std.slice.to_vec(std.bytes.of_str("{\"format\":2}")))?
+        assert (try lab.call("library", by_id("delete", jstr("20")))) is .Err(_)
+        assert exists("$dir/20/record.json")
+        for bad in ["../", "", "1/2", "..", "1.json"] { assert (try lab.call("library", by_id("delete", jstr(bad)))) is .Err(_) }
+        assert (try lab.call("library", edit(req, "data/version", jint(999)))) is .Err(_)
+        remove_file("${lab.root}/2.png")?
+        assert (try lab.call("library", req)) is .Err(_)
+        rename_file("${lab.root}/1.png", "${lab.root}/2.png")?
+        write_bytes("${lab.root}/1.png", std.slice.to_vec(std.bytes.of_str("corrupt")))?
+        assert (try lab.call("library", req)) is .Err(_)
+        assert count_files(dir) == 2
+        let list = lab.call("library", parse_json(r#"{"action":"list"}"#)?)?
+        assert same(list, parse_json(r#"{"action":"list","items":[],"skipped":1}"#)?)
+        assert exists("${lab.root}/studio.json")
+    }
+}
+
+priv fn history(version: u64, move scenes: Vec<std.json.Value>) -> std.json.Value {
+    let entries: Vec<std.json.Value> = []
+    for s in scenes { entries.push(on(s)) }
+    Obj.new().int("index", 0).int("version", version).put("entries", jlist(move entries)).done()
+}
+
+priv fn packed(mut lab: Lab, project: std.json.Value) -> Vec<u8>
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = lab.call("pack", Obj.new().put("data", project.clone()).done())?
+    read_bytes("${lab.root}/${text(out, "name")?}")?
+}
+
+test "interrupted transfers keep the open project and remove partial imports" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let receiving = Lab.new()?
+        let source = lab.put(Pix.filled(1200, 3, [0, 0, 0, 100]))?
+        let mask = lab.put(Pix.filled(1200, 3, [128, 128, 128, 128]))?
+        let lettering = parse_json(r#"{"text":"Aurora","font":"Serif"}"#)?
+        let layer = with(with(with(layer_json(source), "mask", jstr(mask)), "visible", jbool(false)), "lettering", lettering)
+        let project = history(5, [scene_json(1200, 3, [layer])])
+        let bytes = packed(mut lab, project)?
+        write_bytes("${receiving.root}/studio.json", std.slice.to_vec(std.bytes.of_str("original")))?
+        let incoming = "${receiving.root}/incoming.inkform"
+        let req = Obj.new().put("manifest", project.clone()).done()
+        let header = 12 + canonical(project).len()
+        let second = header + 4 + read_bytes("${lab.root}/$source")?.len()
+        for cut in [0u64, 7, 10, header - 1, header, second - 4, second, second + 3, bytes.len() - 16] {
+            write_bytes(incoming, std.slice.to_vec(bytes[0..cut]))?
+            assert (try receiving.call("unpack", req)) is .Err(_)
+            assert read_text("${receiving.root}/studio.json")? == "original"
+            assert receiving.files() == 2
+        }
+        write_bytes(incoming, bytes.clone())?
+        let restored = dig(receiving.call("unpack", req)?, "entries/0/scene/layers/0")
+        assert same(dig(restored, "lettering"), lettering)
+        assert !is_true(restored, "visible")
+        assert read_text("${receiving.root}/studio.json")? == "original"
+    }
+}
+
+test "an unknown project format is rejected without changing the file" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let path = "${lab.root}/incoming.inkform"
+        write_bytes(path, std.slice.to_vec(std.bytes.of_str("UNKNOWN1")))?
+        let message = ""
+        lab.call("inspect", Obj.new().done()) catch { Bad { message: m } => { message = m.clone(); .Null } }
+        assert message == "Invalid Inkform file"
+        assert read_text(path)? == "UNKNOWN1"
+    }
+}
+
+test "history with masks round trips to a different device" {
+    provide { Bench } {
+        let a = Lab.new()?
+        let b = Lab.new()?
+        let ink = a.put(Pix.filled(4, 3, [0, 12, 20, 70]))?
+        let mask = a.put(Pix.filled(4, 3, [97, 97, 97, 97]))?
+        let scene = edit(one(ink, 4, 3), "layers/0/mask", jstr(mask))
+        let project = history(5, [scene.clone(), scene])
+        let bytes = packed(mut a, project)?
+        let path = "${b.root}/incoming.inkform"
+        write_bytes(path, bytes.clone())?
+        let manifest = b.call("inspect", Obj.new().done())?
+        assert same(manifest, project)
+        let req = Obj.new().put("manifest", manifest).done()
+        let copy = b.call("unpack", req)?
+        let first = dig(copy, "entries/0/scene/layers/0")
+        assert text(first, "file")? != ink
+        assert same(first, dig(copy, "entries/1/scene/layers/0"))
+        assert read_bytes("${a.root}/$ink")? == read_bytes("${b.root}/${text(first, "file")?}")?
+        assert read_bytes("${a.root}/$mask")? == read_bytes("${b.root}/${text(first, "mask")?}")?
+        let count = b.files()
+        bytes.push(1)
+        write_bytes(path, bytes)?
+        assert (try b.call("unpack", req)) is .Err(_)
+        assert b.files() == count
+    }
+}

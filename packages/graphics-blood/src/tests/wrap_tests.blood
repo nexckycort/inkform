@@ -1,0 +1,255 @@
+namespace ink
+
+test "a cylinder keeps the center and foreshortens the edges" {
+    assert Wrap {}.projection(200.0, 200.0).is_none()
+    let .Some(map) = Wrap { curve: 1.0 }.projection(200.0, 200.0) else { fail Bad { message: "no projection" } }
+    assert map.source(0.0, 0.0) == .Some([0.0, 0.0])
+    assert map.source(70.0, 0.0).is_none()
+    let center = spot(map.source(10.0, 0.0))[0]
+    let edge = spot(map.source(66.0, 0.0))[0] - spot(map.source(56.0, 0.0))[0]
+    assert edge > center * 1.8
+    let prior: f32 = -101.0
+    for i in -100..101i64 {
+        let x = i.to_f32() * 0.995
+        let p = spot(map.source((x * 1.46 / 100.0).sin() / 1.46 * 100.0, 20.0))
+        assert near(p[0], x, 0.01) && p[0] > prior
+        assert near(p[1], 20.0, 0.001)
+        prior = p[0]
+    }
+}
+
+priv fn spot(p: Option<[f32; 2]>) -> [f32; 2] { p ?? [std.f32.MAX, std.f32.MAX] }
+
+priv fn shaped(w: Wrap, a: f32, b: f32) -> Projection fails { Bad } {
+    match w.projection(a, b) { .Some(p) => move p, .None => fail Bad { message: "no projection" } }
+}
+
+test "taper bend and dome are independent" {
+    let taper = shaped(Wrap { taper: 1.0 }, 200.0, 200.0)?
+    assert taper.source(80.0, -80.0).is_some()
+    assert taper.source(80.0, 80.0).is_none()
+    let bend = shaped(Wrap { bend: -1.0 }, 200.0, 200.0)?
+    assert bend.source(0.0, 0.0) == .Some([0.0, 0.0])
+    assert bend.source(-110.0, 70.0).is_some()
+    assert bend.source(90.0, 70.0).is_none()
+    let dome = shaped(Wrap { dome: 1.0 }, 200.0, 200.0)?
+    assert dome.source(0.0, 95.0).is_some()
+    assert dome.source(95.0, 0.0).is_some()
+    assert dome.source(85.0, 85.0).is_none()
+    for w in [Wrap { curve: 1.1 }, Wrap { bend: -1.1 }, Wrap { dome: -1.0 }] { assert (try w.validate()) is .Err(_) }
+}
+
+test "mesh and joint round trip and move the selected knot" {
+    let pins: [[f32; 2]; 9] = [[0.0, 0.0]; 9]
+    pins[4] = [0.5, -1.0]
+    let map = shaped(Wrap { mesh: .Some(pins) }, 200.0, 400.0)?
+    let p = spot(map.destination(0.0, 0.0))
+    assert near(p[0], 11.0, 0.0001) && near(p[1], -44.0, 0.0001)
+    assert map.destination(100.0, 200.0) == .Some([100.0, 200.0])
+    assert map.destination(110.0, 0.0).is_none()
+    let joint = shaped(Wrap { joint: 0.8, pivot: 0.4 }, 200.0, 400.0)?
+    let p = spot(joint.destination(0.0, 52.0))
+    assert near(p[0], 0.0, 0.0001) && near(p[1], 52.0, 0.0001)
+    assert spot(joint.destination(0.0, 130.0))[0] > 20.0
+    for i in 0..9u64 { pins[i] = [if i % 2 == 0 { 1.0 } else { -1.0 }, if i % 3 == 0 { -1.0 } else { 1.0 }] }
+    let extreme = Wrap { mesh: .Some(pins), curve: 1.0, joint: -0.7, pivot: 0.1, bend: 0.6, dome: 1.0, taper: 1.0 }
+    extreme.validate()?
+    let combined = shaped(extreme, 200.0, 400.0)?
+    for ix in -15..16i64 {
+        for iy in -15..16i64 {
+            let sx = ix.to_f32() * 6.6
+            let sy = iy.to_f32() * 13.2
+            let to = spot(combined.destination(sx, sy))
+            let back = spot(combined.source(to[0], to[1]))
+            assert near(back[0], sx, 0.06) && near(back[1], sy, 0.08)
+        }
+    }
+}
+
+test "invalid mesh and surface parameters are rejected" {
+    let pins: [[f32; 2]; 9] = [[1.1, 0.0]; 9]
+    let all = [Wrap { mesh: .Some(pins) }, Wrap { texture: std.f32.NAN }, Wrap { age: -0.01 }, Wrap { occlusion: 1.1 },
+        Wrap { skin: -0.01 }, Wrap { cover: 1.01 }, Wrap { joint: 2.0 }, Wrap { pivot: std.f32.INFINITY }]
+    for w in all { assert (try w.validate()) is .Err(_) }
+}
+
+priv fn veiled(w: Wrap, photo: Pix) -> Veil fails { Bad } {
+    match w.veil(photo, 0.0, 0.0) { .Some(v) => move v, .None => fail Bad { message: "no surface" } }
+}
+
+test "texture uses local luminance and fading keeps paper" {
+    let photo = Pix.filled(21, 21, [154, 96, 68, 255])
+    assert Wrap {}.veil(photo, 0.0, 0.0).is_none()
+    let skin = veiled(Wrap { texture: 1.0 }, photo)?
+    let light: [u8; 4] = gray4(0)
+    let dark: [u8; 4] = gray4(0)
+    skin.apply(mut light, [192, 137, 119, 255], 0, 0)
+    skin.apply(mut dark, [121, 68, 41, 255], 0, 0)
+    assert light[3] < dark[3]
+    let age = veiled(Wrap { age: 1.0 }, photo)?
+    let ink: [u8; 4] = gray4(0)
+    age.apply(mut ink, photo.at(0, 0), 0, 0)
+    assert ink[0] > 0 && ink[0] < ink[2] && ink[3] < 160
+    let white: [u8; 4] = gray4(255)
+    age.apply(mut white, photo.at(0, 0), 0, 0)
+    assert white[0] == 255 && white[1] == 255 && white[2] == 255
+}
+
+test "occlusion protects fabric and keeps different skin tones" {
+    for tone in [[76u8, 44, 29, 255], [216, 153, 136, 255], [248, 215, 201, 255]] {
+        let skin = veiled(Wrap { occlusion: 1.0 }, Pix.filled(17, 17, tone))?
+        let ink: [u8; 4] = [28, 28, 28, 245]
+        skin.apply(mut ink, tone, 0, 0)
+        assert ink[3] == 245
+        skin.apply(mut ink, [42, 79, 162, 255], 0, 0)
+        assert ink[3] == 0
+    }
+}
+
+priv fn torso(color: [u8; 4], height: u64) -> std.json.Value fails { Bad } {
+    let photo = draw(260, 260, { x, y => if within(x, 86, 175) && y > 130 - height && y < 130 + height { color } else { [22, 26, 28, 255] } })
+    fit_design(photo, [100, 180], [0.0, 0.0], 0.0, mut Wrap { age: 0.4, texture: 0.45, pivot: 0.24, mesh: .Some([[0.08, 0.2]; 9]) })?
+}
+
+test "the fit uses skin and contours and keeps manual adjustments" {
+    assert (try torso([39, 95, 199, 255], 119)) is .Err(_)
+    assert (try torso([191, 152, 118, 255], 43)) is .Err(_)
+    for color in [[76u8, 42, 29, 255], [221, 172, 156, 255]] {
+        let w = Wrap.parse(dig(torso(color, 119)?, "wrap"))?
+        assert w.texture == 0.45
+        assert w.curve == 0.82
+        let .Some(pins) = w.mesh else { fail Bad { message: "mesh lost" } }
+        assert pins[4] == [0.08, 0.2]
+    }
+}
+
+test "the automatic mask keeps the nearest skin region and excludes transparency" {
+    for c in [[76u8, 42, 29, 255], [222, 172, 156, 255], [248, 215, 201, 255]] {
+        let photo = draw(600, 300, { x, _ =>
+            if x < 140 || within(x, 200, 401) { c } else if within(x, 401, 461) { [c[0], c[1], c[2], 0] } else { [40, 70, 170, 255] } })
+        let surface = veiled(Wrap { skin: 1.0 }, photo)?
+        for p in [[30u64, 0], [165, 0], [300, 255], [430, 0], [590, 0]] {
+            let ink: [u8; 4] = gray4(20)
+            surface.apply(mut ink, photo.at(p[0], 150), p[0], 150)
+            assert ink[3].to_u64() == p[1]
+        }
+    }
+}
+
+const INKED: [u8; 4] = [25, 23, 29, 255]
+const BARE: [u8; 4] = [188, 125, 99, 255]
+
+priv fn covered(photo: Pix, cover: f32, x: u64, value: u8) -> (u8, [u8; 4]) fails { Bad } {
+    let p = gray4(value)
+    let below = veiled(Wrap { skin: 1.0, cover }, photo)?.apply(mut p, photo.at(x, 30), x, 30)
+    (p[3], below)
+}
+
+test "cover-ups target enclosed ink and let light artwork show through" {
+    let photo = draw(60, 60, { x, y => if !within(x, 10, 50) || (within(x, 25, 35) && within(y, 25, 35)) { INKED } else { BARE } })
+    assert covered(photo, 0.0, 30, 32)? == (0, INKED)
+    assert covered(photo, 1.0, 5, 32)? == (0, INKED)
+    assert covered(photo, 1.0, 20, 32)? == (255, BARE)
+    let (dark, lifted) = covered(photo, 1.0, 30, 32)?
+    let (light, original) = covered(photo, 1.0, 30, 255)?
+    assert dark > light && lifted[0] > INKED[0] && lifted[0] < BARE[0]
+    assert original == INKED
+    let (half, _) = covered(photo, 0.5, 30, 32)?
+    assert half >= 100 && half < 130
+}
+
+priv fn rounded(shadow: f32, curve: f32) -> std.json.Value fails { Bad } {
+    let photo = draw(320, 320, { x, _ =>
+        let u = (x.to_f32() - 78.0) / 46.0
+        let k = 1.0 - shadow * u * u
+        if u.abs() > 1.0 { [22, 26, 28, 255] } else { [(200.0 * k).to_u8(), (160.0 * k).to_u8(), (130.0 * k).to_u8(), 255] }
+    })
+    fit_design(photo, [100, 180], [0.0, 0.0], 0.0, mut Wrap { curve })?
+}
+
+test "the fit finds off-center skin and reads curvature from shading" {
+    assert near(num(rounded(0.0, 0.0)?, "x")?, -0.256, 0.015)
+    let flat = num(dig(rounded(0.0, 0.0)?, "wrap"), "curve")?
+    let soft = num(dig(rounded(0.1, 0.0)?, "wrap"), "curve")?
+    let deep = num(dig(rounded(0.4, 0.0)?, "wrap"), "curve")?
+    assert flat == 0.82
+    assert deep > soft + 0.15
+    assert num(dig(rounded(0.4, 0.35)?, "wrap"), "curve")? == 0.35
+}
+
+test "a cover-up matches the export and leaves unprinted areas untouched" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let photo = draw(80, 80, { x, y => if within(x, 30, 50) && within(y, 30, 50) { [28, 30, 34, 255] } else { [203, 151, 118, 255] } })
+        let design = draw(80, 80, { x, _ => if x <= 37 { [68, 68, 68, 0] } else if x <= 42 { gray4(68) } else { gray4(255) } })
+        let top = with(with(layer_json(lab.put(design)?), "ink", jbool(true)), "wrap", Wrap { skin: 1.0, cover: 1.0 }.to_json())
+        let scene = scene_json(80, 80, [layer_json(lab.put(photo)?), top])
+        let out = lab.export(scene)?
+        assert out.px == lab.view(scene, 80, 80, false)?.px
+        assert out.at(34, 40) == photo.at(34, 40)
+        assert out.at(45, 40) == photo.at(45, 40)
+        assert out.at(40, 40)[0] > photo.at(40, 40)[0]
+    }
+}
+
+priv fn limb(angle: f32, offset: f32, bend: f32) -> Pix {
+    let sin = radians(angle).sin()
+    let cos = radians(angle).cos()
+    draw(420, 420, { x, y =>
+        let dx = x.to_f32() - 210.0
+        let dy = y.to_f32() - 210.0
+        let v = dy * cos - dx * sin
+        let across = (dx * cos + dy * sin - offset - bend * v * v / 22500.0) / (76.0 - 0.17 * v)
+        let l = 0.62 + 0.38 * fmax(1.0 - across * across, 0.0).sqrt()
+        if across.abs() > 1.0 { [29, 32, 38, 255] } else { [(222.0 * l).to_u8(), (167.0 * l).to_u8(), (132.0 * l).to_u8(), 255] }
+    })
+}
+
+test "the fit recovers rotated tapered contours and rejects blank photos" {
+    for c in [[0.0f32, 0.0, 0.0], [20.0, 8.0, 12.0], [-36.0, -10.0, 8.0], [65.0, 16.0, 18.0], [-87.0, 0.0, 0.0], [12.0, 0.0, 0.0], [28.0, 18.0, -10.0]] {
+        let fit = fit_design(limb(c[0], c[1], c[2]), [200, 300], [0.0, 0.0], 0.0, mut Wrap {})?
+        assert near(num(fit, "rotation")?, c[0], 1.0)
+        let w = Wrap.parse(dig(fit, "wrap"))?
+        assert w.taper > 0.45 && w.taper < 0.75
+        if c[2] != 0.0 { assert (c[2] > 0.0) == (w.bend > 0.0) }
+        w.validate()?
+    }
+    assert (try fit_design(Pix.filled(160, 160, [120, 76, 60, 255]), [100, 200], [0.0, 0.0], 0.0, mut Wrap {})) is .Err(_)
+}
+
+test "the automatic fit ignores the foreground and survives preview and export" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let skin = limb(20.0, 8.0, 12.0)
+        let design = draw(200, 300, { x, y => [x.to_u8(), 0, 0, if y < 40 { 0 } else { 215 }] })
+        let top = with(with(layer_json(lab.put(design)?), "ink", jbool(true)), "flip", jbool(true))
+        let state = scene_json(420, 420, [layer_json(lab.put(skin)?), top])
+        for index in [0u64, 2] { assert (try lab.call("fitWrap", with(on(state), "index", jint(index)))) is .Err(_) }
+        let fit = lab.call("fitWrap", with(on(state), "index", jint(1)))?
+        assert near(num(fit, "rotation")?, 20.0, 1.0)
+        if fit is .Object { keys, values } {
+            for i in 0..std.buf.len(keys) { state = edit(state, "layers/1/${keys[i]}", values[i]) }
+        }
+        let image = lab.export(state)?
+        assert image.px == lab.view(state, 420, 420, false)?.px
+        assert image.at(210, 210) != skin.at(210, 210)
+        let changed: u64 = 0
+        for y in 0..420u64 {
+            for x in 0..420u64 { if skin.at(x, y)[0] == 29 && image.at(x, y) != skin.at(x, y) { changed += 1 } }
+        }
+        assert changed == 0
+        let paper = parse_json(r#"{"paper":"A4","axis":"width","millimeters":120,"mirror":false}"#)?
+        assert std.bytes.starts_with(lab.export_bytes(state, paper)?, std.bytes.of_str("%PDF-"))
+        assert (try lab.export(edit(state, "layers/1/wrap/curve", jnum(2.0)))) is .Err(_)
+    }
+}
+
+test "small photo exports sample the full design even with a preview" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let design = lab.put(Pix.filled(1200, 80, [60, 30, 20, 255]))?
+        save_png(with_extension("${lab.root}/$design", "preview.png"), Pix.filled(1080, 72, gray4(255)))?
+        let state = edit(one(design, 100, 100), "layers/0/wrap", Wrap { curve: 1.0 }.to_json())
+        assert lab.export(state)?.at(50, 50) == [60, 30, 20, 255]
+    }
+}

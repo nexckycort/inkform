@@ -1,0 +1,236 @@
+namespace ink
+
+priv fn stroke(points: str, size: f32, restore: bool) -> std.json.Value fails { Bad } {
+    Obj.new().put("points", parse_json(points)?).num("size", size).flag("restore", restore).done()
+}
+
+priv fn act(action: str, move strokes: Vec<std.json.Value>) -> std.json.Value {
+    Obj.new().text("action", action).int("index", 0).put("strokes", jlist(move strokes)).done()
+}
+
+priv fn brushed(mut lab: Lab, scene: std.json.Value, req: std.json.Value) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    lab.call("brush", with(req, "scene", scene))?
+}
+
+priv fn drawn(mut lab: Lab, scene: std.json.Value, req: std.json.Value) -> Pix
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let out = brushed(mut lab, scene, req)?
+    lab.open(text(out, "file")?)?
+}
+
+test "a mask stays on the original after rotation and reveal" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let original = Pix.filled(100, 100, gray4(0))
+        let name = lab.put(original)?
+        let base = parse_json(r#"{"rotation":90,"flip":true,"scale":0.8,"x":0.1}"#)?
+        let scene = one(name, 100, 100)
+        for key in ["rotation", "flip", "scale", "x"] { scene = edit(scene, "layers/0/$key", dig(base, key)) }
+        let file = text(brushed(mut lab, scene, act("mask", [stroke("[[0.6,0.3]]", 0.14, false)?]))?, "file")?
+        let mask = to_gray(lab.open(file)?)
+        assert mask.at(75, 50) == 0
+        assert mask.at(60, 30) == 255
+        let scene = edit(scene, "layers/0/mask", jstr(file))
+        let composite = lab.render(scene, 100, 100, false)?
+        assert composite.at(60, 30)[0] == 255
+        assert composite.at(60, 50)[0] == 0
+        let restored = to_gray(drawn(mut lab, scene, act("mask", [stroke("[[0.6,0.3]]", 0.2, true)?]))?)
+        assert restored.px.all({ v => v == 255 })
+        assert to_gray(lab.open(file)?).px == mask.px
+        assert lab.open(name)?.px == original.px
+    }
+}
+
+test "a painted mask follows the wrap and the perspective" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let scene = one(lab.put(Pix.filled(180, 240, gray4(0)))?, 100, 100)
+        let scene = edit(edit(scene, "angle", jnums([0.3, -0.35])), "layers/0/rotation", jnum(18.0))
+        let wrap = Wrap { curve: 0.8, bend: 0.65, taper: 0.3, dome: 0.32 }
+        let scene = edit(edit(scene, "layers/0/flip", jbool(true)), "layers/0/wrap", wrap.to_json())
+        assert lab.render(scene, 100, 100, false)?.at(42, 65)[0] == 0
+        let out = brushed(mut lab, scene, act("mask", [stroke("[[0.42,0.65]]", 0.1, false)?]))?
+        let composite = lab.render(edit(scene, "layers/0/mask", dig(out, "file")), 100, 100, false)?
+        assert composite.at(42, 65)[0] == 255
+        assert composite.at(50, 50)[0] == 0
+    }
+}
+
+test "pressure paint interpolates erases and rejects invalid inputs" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let base = one("1.png", 100, 100)
+        let long = with(stroke("[[0.1,0.5],[0.9,0.5]]", 0.2, false)?, "pressures", jnums([0.2, 1.0]))
+        let req = with(with(act("paint", [long, stroke("[[0.5,0.5]]", 0.07, true)?]), "color", jstr("#c8120A")), "tip", jstr("Pen"))
+        let drawing = drawn(mut lab, base, req)?
+        assert drawing.at(10, 54)[3] == 0
+        assert drawing.at(80, 54) == [200, 18, 10, 255]
+        assert drawing.at(50, 50)[3] == 0
+        assert drawing.at(45, 50)[3] == 255
+        let faded = drawn(mut lab, base, with(req, "opacity", jnum(0.5)))?
+        assert faded.at(80, 54)[3] == 128
+        assert faded.at(50, 50)[3] == 0
+        assert (try drawn(mut lab, base, with(req, "opacity", jnum(1.5)))) is .Err(_)
+        for tip in ["Pencil", "Shade"] {
+            let a = drawn(mut lab, base, with(req, "tip", jstr(tip)))?.at(80, 54)[3]
+            assert a > 0 && a < 255
+        }
+        assert (try drawn(mut lab, base, edit(req, "strokes/0/pressures", jnums([1.2])))) is .Err(_)
+        assert (try drawn(mut lab, base, with(req, "strokes", jlist([])))) is .Err(_)
+    }
+}
+
+test "region growing keeps enclosed background and disconnected twins" {
+    let image = draw(100, 100, { x, y =>
+        let inner = within(x, 25, 35) && within(y, 25, 35)
+        if (within(x, 10, 50) || within(x, 60, 90)) && within(y, 10, 90) && !inner { [x.to_u8(), 45, 20, 255] } else { [245, 248, 254, 255] }
+    })
+    let mask = select_region(image, .None, 0.4)?
+    assert mask.at(12, 20) == 255
+    assert mask.at(0, 7) == 0
+    assert mask.at(30, 30) == 255
+    let mask = select_region(image, .Some(shape_of(100, 100, { x, y => x == 12 && y == 20 })), 0.4)?
+    assert mask.at(35, 40) == 255
+    assert mask.at(30, 30) == 0
+    assert mask.at(75, 50) == 0
+}
+
+test "an automatic mask does not remove an entire layer" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let scene = one(lab.put(Pix.filled(100, 100, gray4(255)))?, 100, 100)
+        assert (try brushed(mut lab, scene, with(act("background", []), "tolerance", jnum(0.5)))) is .Err(_)
+        assert lab.files() == 1
+    }
+}
+
+test "a transparent hole cannot stand in for a selected subject" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let holed = draw(100, 100, { x, y => if x == 50 && y == 50 { [0, 0, 0, 0] } else { gray4(255) } })
+        let scene = one(lab.put(holed)?, 100, 100)
+        assert (try brushed(mut lab, scene, with(act("background", []), "tolerance", jnum(0.5)))) is .Err(_)
+        assert lab.files() == 1
+    }
+}
+
+test "a selection follows pen pressure and restored regions" {
+    let long = with(stroke("[[0.1,0.5],[0.9,0.5]]", 0.2, false)?, "pressures", jnums([0.2, 1.0]))
+    let alpha = selection(Scene.parse(one("1.png", 100, 100))?, jlist([long, stroke("[[0.5,0.5]]", 0.07, true)?]))?
+    assert alpha[5450] == 255 && alpha[5050] == 0
+    assert alpha[5480] == 255 && alpha[5410] == 0
+    assert alpha.all({ a => a == 0 || a == 255 })
+}
+
+test "a transfer retouch overwrites only the requested line" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let source = lab.put(draw(100, 100, { x, _ => gray4(if x < 50 { 255 } else { 0 }) }))?
+        let snapshot = lab.call("snapshot", on(with(one(source, 100, 100), "style", jstr("transfer"))))?
+        let output = one(text(snapshot, "file")?, 100, 100)
+        let first = lab.render(output, 100, 100, false)?
+        assert first.at(20, 50)[0] == 255
+        assert first.at(49, 50)[0] < 255 || first.at(50, 50)[0] < 255
+        let layers: Vec<std.json.Value> = [dig(output, "layers/0")]
+        let marks: [str; 2] = ["#000000", "#ffffff"]
+        let lines: [str; 2] = ["[[0.2,0.3],[0.2,0.7]]", "[[0.5,0.3],[0.5,0.7]]"]
+        for i in 0..2u64 {
+            let paint = with(with(act("paint", [stroke(lines[i], 0.08, false)?]), "color", jstr(marks[i])), "tip", jstr("Pen"))
+            layers.push(layer_json(text(brushed(mut lab, output, paint)?, "file")?))
+        }
+        let corrected = lab.render(scene_json(100, 100, move layers), 100, 100, false)?
+        for x in 17..23u64 { assert corrected.at(x, 50) == gray4(0) }
+        for x in 47..53u64 { assert corrected.at(x, 50) == gray4(255) }
+        for x in 0..100u64 { assert first.at(x, 10) == corrected.at(x, 10) }
+    }
+}
+
+test "unchanged and mismatched masks leave existing files untouched" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let scene = one(lab.put(Pix.filled(100, 100, gray4(255)))?, 100, 100)
+        let req = act("mask", [stroke("[[0.5,0.5]]", 0.15, true)?])
+        assert (try brushed(mut lab, scene, req)) is .Err(_)
+        let wrong = edit(scene, "layers/0/mask", jstr(save_mask(lab.root, Gray.filled(100, 90, 0))?))
+        assert (try brushed(mut lab, wrong, req)) is .Err(_)
+        assert lab.files() == 2
+    }
+}
+
+test "the subject cutout uses the model and keeps a manual mask" {
+    provide { Platform } {
+        let lab = Lab.new()?
+        let source = read_bytes("$ASSETS/aurora.png")?
+        write_bytes("${lab.root}/aurora.png", source.clone())?
+        let prior = Gray.filled(1024, 1536, 255)
+        prior.px[768 * 1024 + 512] = 0
+        prior.px[768 * 1024 + 516] = 104
+        let original = save_mask(lab.root, prior)?
+        let scene = edit(one("aurora.png", 100, 100), "layers/0/mask", jstr(original))
+        let file = text(brushed(mut lab, scene, act("subject", []))?, "file")?
+        let result = to_gray(lab.open(file)?)
+        assert result.w == 1024 && result.h == 1536
+        assert image_size(with_extension("${lab.root}/$file", "preview.png"))? == [720, 1080]
+        assert result.at(512, 768) == 0
+        assert result.at(516, 768) == 104
+        assert result.at(520, 768) > 240
+        assert result.at(5, 5) < 15
+        assert read_bytes("${lab.root}/aurora.png")? == source
+        assert to_gray(lab.open(original)?).px == prior.px
+        let masks = brushed(mut lab, scene, act("isolate", []))?
+        let front = to_gray(lab.open(text(masks, "foreground")?)?)
+        let back = to_gray(lab.open(text(masks, "background")?)?)
+        let wrong: u64 = 0
+        for i in 0..prior.px.len() {
+            if bmax(front.px[i], back.px[i]) != prior.px[i] || bmin(front.px[i], back.px[i]) != 0 { wrong += 1 }
+        }
+        assert wrong == 0
+        lab.close()
+    }
+}
+
+test "the cutout rejects blank and hidden layers without saving" {
+    provide { Platform } {
+        let lab = Lab.new()?
+        let scene = one(lab.put(Pix.filled(19, 11, gray4(100)))?, 100, 100)
+        assert (try brushed(mut lab, scene, act("subject", []))) is .Err(_)
+        assert (try brushed(mut lab, edit(scene, "layers/0/visible", jbool(false)), act("subject", []))) is .Err(_)
+        assert lab.files() == 1
+        lab.close()
+    }
+}
+
+test "brush presets are bounded and independent of the project" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let none = Obj.new().done()
+        assert brush_presets(lab.root, none)?.encode() == "[]"
+        let code = jstr("Inkform/brush/1/{}")
+        let codes = jlist([code])
+        assert same(brush_presets(lab.root, with(none, "codes", codes))?, codes)
+        let many: Vec<std.json.Value> = Vec.from_fn(25, { _ => jstr("Inkform/brush/1/{}") })
+        assert (try brush_presets(lab.root, with(none, "codes", jlist([jstr("other")])))) is .Err(_)
+        assert (try brush_presets(lab.root, with(none, "codes", jlist(move many)))) is .Err(_)
+        assert same(brush_presets(lab.root, none)?, codes)
+        assert !exists("${lab.root}/studio.json")
+    }
+}
+
+test "correction ink stays editable above both stencil filters" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let art = lab.put(Pix.filled(100, 100, gray4(255)))?
+        let base = one(art, 100, 100)
+        let paint = with(with(act("paint", [stroke("[[0.5,0.5]]", 0.2, false)?]), "color", jstr("#3f277b")), "tip", jstr("Pen"))
+        let ink = with(layer_json(text(brushed(mut lab, base, paint)?, "file")?), "correction", jbool(true))
+        for style in ["transfer", "stencil"] {
+            let scene = with(scene_json(100, 100, [layer_json(art), ink.clone()]), "style", jstr(style))
+            assert lab.render(scene, 100, 100, false)?.at(50, 50) == [63, 39, 123, 255]
+            assert lab.render(scene, 50, 50, true)?.at(25, 25) == [63, 39, 123, 255]
+            let hidden = edit(scene, "layers/1/visible", jbool(false))
+            assert lab.render(hidden, 100, 100, false)?.at(50, 50) == gray4(255)
+        }
+        assert lab.open(art)?.px.all({ v => v == 255 })
+    }
+}

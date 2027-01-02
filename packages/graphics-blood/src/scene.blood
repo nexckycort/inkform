@@ -1,0 +1,118 @@
+namespace ink
+
+@derive(Eq)
+pub struct Layer {
+    file: str
+    mask: Option<str>
+    skin: Option<str>
+    reference: bool
+    correction: bool
+    blend: Mode
+    visible: bool
+    opacity: f32
+    x: f32
+    y: f32
+    scale: f32
+    rotation: f32
+    grade: Grade
+    ink: bool
+    flip: bool
+    wrap: Wrap
+    lights: Vec<Light>
+}
+
+pub struct Scene {
+    width: u64
+    height: u64
+    layers: Vec<Layer>
+    lights: Vec<Light>
+    backdrop: bool
+    angle: [f32; 2]
+    contrast: f32
+    style: str
+    stencil: Stencil
+}
+
+priv fn Grade.parse(v: std.json.Value) -> Grade fails { Bad } {
+    Grade {
+        temperature: num(v, "temperature")?,
+        tint: num(v, "tint")?,
+        saturation: num(v, "saturation")?,
+        hue: num(v, "hue")?,
+        contrast: num(v, "contrast")?,
+        exposure: num(v, "exposure")?,
+        master: triple(v, "master")?,
+        red: triple(v, "red")?,
+        green: triple(v, "green")?,
+        blue: triple(v, "blue")?,
+    }
+}
+
+priv fn name_opt(v: std.json.Value, key: str) -> Option<str> fails { Bad } {
+    if field(v, key).is_none() { return .None }
+    .Some(text(v, key)?)
+}
+
+pub fn Layer.parse(v: std.json.Value) -> Layer fails { Bad } {
+    let blend: Mode = .Normal
+    if has(v, "blend") {
+        match Mode.parse(text(v, "blend")?) {
+            .Some(m) => { blend = m },
+            .None => fail Bad { message: "Unknown blend mode" },
+        }
+    }
+    let lights: Vec<Light> = []
+    if has(v, "lights") { lights = parse_lights(items(v, "lights")?)? }
+    Layer {
+        file: text(v, "file")?,
+        mask: name_opt(v, "mask")?,
+        skin: name_opt(v, "skinMask")?,
+        reference: flag_or(v, "reference", false)?,
+        correction: flag_or(v, "correction", false)?,
+        blend,
+        visible: flag(v, "visible")?,
+        opacity: num(v, "opacity")?,
+        x: num(v, "x")?,
+        y: num(v, "y")?,
+        scale: num(v, "scale")?,
+        rotation: num(v, "rotation")?,
+        grade: if has(v, "grade") { Grade.parse(need(v, "grade")?)? } else { Grade {} },
+        ink: flag_or(v, "ink", false)?,
+        flip: flag_or(v, "flip", false)?,
+        wrap: if has(v, "wrap") { Wrap.parse(need(v, "wrap")?)? } else { Wrap {} },
+        lights: move lights,
+    }
+}
+
+pub fn Scene.parse(v: std.json.Value) -> Scene fails { Bad } {
+    let list = items(v, "layers")?
+    let layers: Vec<Layer> = []
+    for i in 0..list.len() {
+        if list.at_view(i) is .Some(l) { layers.push(Layer.parse(l)?) }
+    }
+    Scene {
+        width: int(v, "width")?,
+        height: int(v, "height")?,
+        layers: move layers,
+        lights: parse_lights(items(v, "lights")?)?,
+        backdrop: flag_or(v, "backdrop", true)?,
+        angle: pair(v, "angle")?,
+        contrast: num(v, "contrast")?,
+        style: text(v, "style")?,
+        stencil: if has(v, "stencil") { Stencil.parse(need(v, "stencil")?)? } else { Stencil {} },
+    }
+}
+
+pub fn Scene.size(s: Scene, limit: u64) -> [u64; 2] fails { Bad } {
+    if umin(s.width, s.height) == 0 || umax(s.width, s.height) > 4096 || s.layers.len() > 12 || s.lights.len() > 2 {
+        fail Bad { message: "Project exceeds supported limits" }
+    }
+    for l in s.layers { l.wrap.validate()? }
+    let f = fmin(limit.to_f32() / umax(s.width, s.height).to_f32(), 1.0)
+    [side(s.width, f), side(s.height, f)]
+}
+
+pub fn Scene.traced(s: Scene) -> bool { s.style == "stencil" || s.style == "transfer" }
+
+/// Stencils and ink exports read white as blank paper, so the paper must stay unlit.
+pub fn Scene.wall(s: Scene) -> bool { s.backdrop && !s.traced() }

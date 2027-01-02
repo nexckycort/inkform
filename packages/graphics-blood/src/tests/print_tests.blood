@@ -1,0 +1,124 @@
+namespace ink
+
+priv fn sheet_spec() -> std.json.Value fails { Bad } {
+    parse_json(r#"{"paper":"A4","axis":"width","millimeters":25.4,"mirror":true}"#)?
+}
+
+priv fn line_art() -> Pix {
+    draw(254, 127, { x, y => gray4(if x == 44 || (x > 120 && x < 240 && y > 30 && y < 80) { 0 } else { 255 }) })
+}
+
+priv fn passed(art: Pix, s: Stencil, pass: Pass, stroke: Option<f32>) -> Pix fails { Bad } {
+    let out = Pix { w: art.w, h: art.h, px: art.px.clone() }
+    s.draw(mut out, pass, stroke)?
+    out
+}
+
+test "a single centerline calibrates even and odd source widths" {
+    let art = line_art()
+    for diameter in [1u64, 2, 3, 4, 7, 12] {
+        let s = Stencil { detail: 0.6, weight: 0.8, shade: 0.6, subject: .Drawing }
+        let image = passed(art, s, .Outline, .Some(diameter.to_f32()))?
+        let n: u64 = 0
+        for x in 0..80u64 { if is_ink(image, x, 50) { n += 1 } }
+        assert n == diameter
+    }
+}
+
+test "patterns follow centerlines and separated passes recombine" {
+    let art = line_art()
+    let counts: Vec<u64> = []
+    let kinds: [Pattern; 3] = [.Solid, .Dash, .Dot]
+    for pattern in kinds {
+        let s = Stencil { detail: 0.6, shade: 0.8, pattern, subject: .Drawing }
+        let lines = passed(art, s, .Outline, .None)?
+        let shadows = passed(art, s, .Shadows, .None)?
+        let combined = passed(art, s, .Complete, .None)?
+        let n: u64 = 0
+        for y in 0..127u64 { if is_ink(lines, 44, y) { n += 1 } }
+        counts.push(n)
+        let dark: u64 = 0
+        let wrong: u64 = 0
+        for i in 0..art.w * art.h {
+            if shadows.px[i * 4] < 100 { dark += 1 }
+            if combined.px[i * 4] != bmin(lines.px[i * 4], shadows.px[i * 4]) { wrong += 1 }
+        }
+        assert dark > 0 && wrong == 0
+    }
+    assert counts[0] == 127
+    assert counts[0] > counts[1] && counts[1] > counts[2] && counts[2] > 0
+}
+
+test "the SVG has closed rings isolated marks mirroring and millimeters" {
+    let spec = with(with(sheet_spec()?, "format", jstr("svg")), "crop", parse_json(r#"{"x":1,"y":1,"width":5,"height":5}"#)?)
+    let layout = Plan.read(spec, 7, 7)?
+    assert (try layout.trace(Pix.filled(7, 7, gray4(255)))) is .Err(_)
+    let art = draw(7, 7, { x, y =>
+        let ring = within(x, 1, 4) && within(y, 1, 4) && !(x == 2 && y == 2)
+        gray4(if ring || (x == 4 && y == 4) || (x == 0 && y == 6) { 0 } else { 255 })
+    })
+    let svg = layout.trace(art)?
+    let data = std.bytes.of_str(svg)
+    assert hits(data, "25.4000mm") > 0 && hits(data, "translate(5 0) scale(-1 1)") == 1
+    assert hits(data, "M0 0H3V3H0Z") == 1
+    assert hits(data, "Z") == 3
+    assert hits(data, "<image") == 0
+}
+
+test "paper profiles and incompatible options are validated" {
+    let spec = sheet_spec()?
+    let names: [str; 3] = ["A3", "Legal", "Tabloid"]
+    let sizes: [[f32; 2]; 3] = [[297.0, 420.0], [215.9, 355.6], [279.4, 431.8]]
+    for i in 0..3u64 {
+        let layout = Plan.read(with(spec, "paper", jstr(names[i])), 1000, 500)?
+        assert layout.paper_w == sizes[i][0] && layout.paper_h == sizes[i][1]
+    }
+    for key in ["thermal", "strokeMm"] { assert (try Plan.read(with(spec, key, jnum(500.0)), 1000, 500)) is .Err(_) }
+    let proofs = with(spec, "proofs", jbool(true))
+    assert (try Plan.read(with(proofs, "millimeters", jnum(177.0)), 500, 500)) is .Err(_)
+    let proofs = with(proofs, "millimeters", jnum(80.0))
+    assert Plan.read(proofs, 500, 500)?.proofs.is_some()
+    assert (try Plan.read(with(proofs, "thermal", jnum(203.0)), 500, 500)) is .Err(_)
+}
+
+test "exports cover thermal separations size proofs and vector files" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let scene = with(with(one(lab.put(line_art())?, 254, 127), "style", jstr("transfer")), "stencil",
+            parse_json(r#"{"subject":"Drawing","detail":0.5,"weight":0.2,"shade":0.6}"#)?)
+        let spec = sheet_spec()?
+        for dpi in [203u64, 300] {
+            let options = with(with(with(spec, "thermal", jint(dpi)), "separate", jbool(true)), "strokeMm", jnum(0.35))
+            let pdf = lab.export_bytes(scene, options)?
+            assert hits(pdf, "/BitsPerComponent 1") == 3
+            assert hits(pdf, "/Width $dpi") == 3
+            assert hits(pdf, "/Art Do") == 3
+            assert hits(pdf, "Outline") > 0 && hits(pdf, "Details") > 0 && hits(pdf, "Shadows") > 0
+        }
+        let proof = lab.export_bytes(scene, with(spec, "proofs", jbool(true)))?
+        assert hits(proof, "/Art Do") == 3
+        assert hits(proof, "/Subtype /Image") == 1
+        assert hits(proof, "100%, 85%, 70%") > 0
+        assert std.bytes.starts_with(lab.export_bytes(scene, with(spec, "format", jstr("svg")))?, std.bytes.of_str("<svg"))
+    }
+}
+
+test "separate details keep low contrast strokes without duplicates" {
+    let art = draw(31, 31, { x, _ => gray4(if x == 7 { 120 } else if x == 15 { 0 } else { 255 }) })
+    let s = Stencil { detail: 0.75, shade: 0.4, subject: .Drawing }
+    let major = passed(art, s, .Major, .None)?
+    let lines = passed(art, s, .Outline, .None)?
+    let original = lines.px.clone()
+    let details: Vec<u8> = []
+    for i in 0..31 * 31u64 { details.push(major.px[i * 4]) }
+    split_details(mut lines, mut details)
+    assert details[7] == 0
+    assert details[15] == 255
+    assert is_ink(lines, 15, 0) && !is_ink(lines, 7, 0)
+    let wrong: u64 = 0
+    for i in 0..details.len() {
+        let line = lines.px[i * 4]
+        if (line != 255 && details[i] != 255) || bmin(line, details[i]) != original[i * 4] { wrong += 1 }
+    }
+    assert wrong == 0
+}

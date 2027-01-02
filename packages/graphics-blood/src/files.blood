@@ -1,0 +1,167 @@
+namespace ink
+
+/// Services the engine needs from its host.
+pub layer Platform = { std.sys.SystemFs, std.sys.Clock.Live, std.tasks.PoolTasks }
+
+const CACHE_BYTES: u64 = 80 * 1024 * 1024
+
+pub struct Shot { id: u64, path: str, pix: Pix }
+
+/// State that Rust keeps in thread locals. Blood has no mutable globals, so callers hold it.
+pub struct Engine {
+    shots: Vec<Shot>
+    grounds: Vec<Ground>
+    next: u64
+    bytes: u64
+    draft: Option<Draft>
+    tones: Tones
+    /// Folder with the ONNX files.
+    models: str
+    people: Option<ink.nn.Model>
+    subjects: Option<ink.nn.Model>
+}
+
+pub fn Engine.new(models: str) -> Engine {
+    Engine { shots: [], grounds: [], next: 1, bytes: 0, draft: .None, tones: Tones.new(), models: models.clone(), people: .None, subjects: .None }
+}
+
+pub fn file(root: str, name: str) -> str fails { Bad } {
+    let ok = name.len() > 0
+    let bytes = std.bytes.of_str(name)
+    for c in bytes {
+        ok = ok && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '.')
+    }
+    if !ok || bytes[0] == '.' { fail Bad { message: "Invalid image name" } }
+    "$root/$name"
+}
+
+/// Replaces the extension of a path, like `Path::with_extension`.
+pub fn with_extension(path: str, ext: str) -> str {
+    let bytes = std.bytes.of_str(path)
+    let i = bytes.len()
+    while i > 0 && bytes[i - 1] != '/' {
+        i -= 1
+        if bytes[i] == '.' && i > 0 && bytes[i - 1] != '/' {
+            let stem: view str = path[0..i]
+            return "$stem.$ext"
+        }
+    }
+    "$path.$ext"
+}
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) catch { _ => false }
+}
+
+pub fn preview_of(path: str) -> str needs { std.sys.Fs } {
+    let p = with_extension(path, "preview.png")
+    if exists(p) { p } else { path.clone() }
+}
+
+pub fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.read(path) catch { _ => fail Bad { message: "Cannot read $path" } }
+}
+
+pub fn read_text(path: str) -> str needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.read_text(path) catch { _ => fail Bad { message: "Cannot read $path" } }
+}
+
+pub fn write_bytes(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.write(path, bytes) catch { _ => fail Bad { message: "Cannot write $path" } }
+}
+
+pub fn remove_file(path: str) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.remove(path) catch { _ => fail Bad { message: "Cannot remove $path" } }
+}
+
+pub fn rename_file(from: str, to: str) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.rename(from, to) catch { _ => fail Bad { message: "Cannot move $from" } }
+}
+
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { Bad } {
+    std.sys.Fs.make_dir_all(path) catch { _ => fail Bad { message: "Cannot create $path" } }
+}
+
+pub fn decode(bytes: [u8]) -> Pix fails { Bad } {
+    let img = image.decode(bytes, image.Caps { max_pixels: 64_000_000 }) catch {
+        _ => fail Bad { message: "Cannot decode image" },
+    }
+    Pix { w: img.w.to_u64(), h: img.h.to_u64(), px: move img.pixels }
+}
+
+pub fn open_pix(path: str) -> Pix needs { std.sys.Fs } fails { Bad } { decode(read_bytes(path)?)? }
+
+pub fn to_gray(p: Pix) -> Gray {
+    let px = Vec.with_capacity_u8(p.w * p.h)
+    for i in 0..p.w * p.h {
+        let c = rgba(p.px, i)
+        px.push_byte(((c[0].to_u32() * 2126 + c[1].to_u32() * 7152 + c[2].to_u32() * 722) / 10000).to_u8())
+    }
+    Gray { w: p.w, h: p.h, px: move px }
+}
+
+/// Looks an image up by path, or decodes it. The handle stays valid until the next `trim`.
+pub fn Engine.load(mut e: Engine, path: str) -> u64 needs { std.sys.Fs } fails { Bad } {
+    for i in 0..e.shots.len() {
+        if e.shots[i].path == path {
+            let shot = e.shots.remove(i) catch { _ => fail Bad { message: "Image cache" } }
+            let id = shot.id
+            e.shots.push(move shot)
+            return id
+        }
+    }
+    let pix = open_pix(path)?
+    let id = e.next
+    e.next += 1
+    e.bytes += pix.px.len()
+    e.shots.push(Shot { id, path: path.clone(), pix: move pix })
+    id
+}
+
+/// Drops the oldest images over the limit. Blood has no shared owners, so this waits until no
+/// layer is being drawn.
+pub fn Engine.trim(mut e: Engine) {
+    while e.bytes > CACHE_BYTES && e.shots.len() > 1 {
+        e.bytes -= e.shots[0].pix.px.len()
+        e.shots.drop_front(1)
+    }
+}
+
+pub fn Engine.pix(e: Engine, id: u64) -> view Pix from { e } {
+    let i: u64 = 0
+    while e.shots[i].id != id { i += 1 }
+    e.shots[i].pix
+}
+
+pub fn new_id() -> str needs { std.sys.Clock } { "${std.sys.Clock.wall().ns}" }
+
+pub fn encode(p: Pix) -> Vec<u8> fails { Bad } {
+    let img = image.Image { w: p.w.to_u32(), h: p.h.to_u32(), pixels: p.px.clone() }
+    image.png_encode(img) catch { _ => fail Bad { message: "Cannot encode image" } }
+}
+
+pub fn save_png(path: str, p: Pix) needs { std.sys.Fs } fails { Bad } { write_bytes(path, encode(p)?)? }
+
+pub fn fit_size(w: u64, h: u64, limit: u64) -> [u64; 2] {
+    let f = limit.to_f32() / umax(w, h).to_f32()
+    [side(w, f), side(h, f)]
+}
+
+pub fn store(root: str, p: Pix) -> str needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let name = "${new_id()}.png"
+    let path = "$root/$name"
+    save_png(path, p)?
+    if umax(p.w, p.h) > 1080 {
+        let s = fit_size(p.w, p.h, 1080)
+        save_png(with_extension(path, "preview.png"), p.resize(s[0], s[1], .Triangle))?
+    }
+    name
+}
+
+test "paths stay inside the project" {
+    assert (try file(".", "../outside.png")) is .Err(_)
+    assert (try file(".", ".hidden")) is .Err(_)
+    assert file("/a", "1.png")? == "/a/1.png"
+    assert with_extension("/a.b/1.png", "preview.png") == "/a.b/1.preview.png"
+    assert with_extension("/a.b/mask", "png") == "/a.b/mask.png"
+}

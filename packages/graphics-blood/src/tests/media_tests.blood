@@ -1,0 +1,112 @@
+namespace ink
+
+priv fn word(d: [u8], at: u64, n: u64) -> u64 {
+    let v: u64 = 0
+    for i in 0..n { v = v * 256 + d[at + i].to_u64() }
+    v
+}
+
+struct Frame { image: Pix, num: u64, den: u64 }
+
+/// Rebuilds every full-size animation frame as a PNG of its own.
+priv fn animation(data: [u8]) -> Vec<Frame> fails { Bad } {
+    let out: Vec<Frame> = []
+    let (w, h, color) = (word(data, 16, 4), word(data, 20, 4), data[25])
+    let (num, den, at) = (0u64, 1u64, 8u64)
+    let rows: Vec<u8> = []
+    while at < data.len() {
+        let size = word(data, at, 4)
+        let kind = data[at + 4..at + 8]
+        let ends = kind == std.bytes.of_str("fcTL") || kind == std.bytes.of_str("IEND")
+        if ends && rows.len() > 0 {
+            let file: Vec<u8> = []
+            png_start(mut file, w, h, color)
+            png_chunk(mut file, "IDAT", rows)
+            png_chunk(mut file, "IEND", [])
+            out.push(Frame { image: decode(file)?, num, den })
+            rows = []
+        }
+        if kind == std.bytes.of_str("fcTL") {
+            if word(data, at + 12, 4) != w || word(data, at + 16, 4) != h { fail Bad { message: "Partial frame" } }
+            num = word(data, at + 28, 2)
+            den = word(data, at + 30, 2)
+        }
+        if kind == std.bytes.of_str("IDAT") { rows.push_bytes(data[at + 8..at + 8 + size]) }
+        if kind == std.bytes.of_str("fdAT") { rows.push_bytes(data[at + 12..at + 8 + size]) }
+        at += size + 12
+    }
+    out
+}
+
+test "the replay keeps order timing and a resized canvas" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let red: [u8; 4] = [255, 0, 0, 255]
+        let blue: [u8; 4] = [0, 0, 255, 255]
+        let a = lab.put(Pix.filled(4, 2, red))?
+        let b = lab.put(Pix.filled(4, 4, blue))?
+        let photo = layer_json("private.png")
+        let reference = with(photo, "reference", jbool(true))
+        let frames = jlist([scene_json(4, 2, [layer_json(a)]), one(b, 4, 4), scene_json(4, 4, [layer_json(a), reference])])
+        let out = lab.call("timelapse", Obj.new().put("frames", frames).done())?
+        let decoded = animation(read_bytes(text(out, "path")?)?)?
+        assert decoded.len() == 3
+        for i in 0..3u64 {
+            assert decoded[i].image.w == 4 && decoded[i].image.h == 4
+            assert decoded[i].image.at(2, 2) == (if i == 1 { blue } else { red })
+            assert decoded[i].num * 1000 == decoded[i].den * (if i == 2 { 1500 } else { 350 })
+        }
+        assert decoded[0].image.at(0, 0) == gray4(255)
+    }
+}
+
+test "invalid history and missing sources leave no partial export" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let first = one(lab.put(Pix.filled(4, 4, [0, 0, 0, 0]))?, 4, 4)
+        for count in [0u64, 1, 61] {
+            let frames = jlist(Vec.from_fn(count, { _ => first.clone() }))
+            assert (try lab.call("timelapse", Obj.new().put("frames", frames).done())) is .Err(_)
+        }
+        let missing = jlist([first.clone(), one("missing.png", 4, 4)])
+        assert (try lab.call("timelapse", Obj.new().put("frames", missing).done())) is .Err(_)
+        assert lab.files() == 1
+    }
+}
+
+test "a layered file keeps hidden art and leaves out references" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let base = Pix.filled(4, 3, [220, 10, 20, 255])
+        let top = Pix.filled(4, 3, [0, 13, 255, 128])
+        let hidden = with(with(with(layer_json(lab.put(top)?), "name", jstr("Árbol 🌲")), "visible", jbool(false)), "opacity", jnum(0.4))
+        let reference = with(with(layer_json("absent.png"), "name", jstr("Private reference")), "reference", jbool(true))
+        let scene = scene_json(4, 3, [with(layer_json(lab.put(base)?), "name", jstr("Base")), reference, hidden])
+        let data = read_bytes(text(lab.call("exportPsd", on(scene))?, "path")?)?
+        assert std.slice.to_vec(data[0..6]) == [56, 66, 80, 83, 0, 1]
+        for i in 0..12u64 { assert data[data.len() - 48 + i] == 220 }
+        let incoming = "${lab.root}/incoming.inkform"
+        let none = Obj.new().done()
+        write_bytes(incoming, data.clone())?
+        let layers = dig(lab.call("importPsd", none)?, "layers")
+        assert layers.len() == 2
+        assert text(dig(layers, "0"), "name")? == "Base"
+        assert text(dig(layers, "1"), "name")? == "Árbol 🌲"
+        assert num(dig(layers, "1"), "opacity")? == 0.4
+        assert !is_true(dig(layers, "1"), "visible")
+        assert lab.open(text(dig(layers, "0"), "file")?)?.px == base.px
+        assert lab.open(text(dig(layers, "1"), "file")?)?.px == top.px
+        for cut in [0u64, 12, 26, 40, 82, data.len() - 57] {
+            write_bytes(incoming, std.slice.to_vec(data[0..cut]))?
+            assert (try lab.call("importPsd", none)) is .Err(_)
+        }
+    }
+}
+
+test "an export with only references leaves no file" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        assert (try lab.call("exportPsd", parse_json(r#"{"scene":{"layers":[{"reference":true}]}}"#)?)) is .Err(_)
+        assert lab.files() == 0
+    }
+}

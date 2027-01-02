@@ -1,0 +1,110 @@
+namespace ink
+
+priv fn stripes(w: u64, h: u64) -> Pix { draw(w, h, { x, _ => if x / 6 % 2 == 0 { [210, 160, 130, 255] } else { [120, 80, 60, 255] } }) }
+
+priv fn gap(a: u8, b: u8) -> u64 { (bmax(a, b) - bmin(a, b)).to_u64() }
+
+test "the fill continues texture and leaves other pixels untouched" {
+    let original = stripes(240, 180)
+    let hole = shape_of(240, 180, { x, y => within(x, 90, 130) && within(y, 70, 110) })
+    let damaged = draw(240, 180, { x, y => if hole.at(x, y) > 0 { [0, 255, 0, 255] } else { original.at(x, y) } })
+    fill_hole(mut damaged, hole)?
+    let error: u64 = 0
+    let touched: u64 = 0
+    for y in 0..180u64 {
+        for x in 0..240u64 {
+            if hole.at(x, y) > 0 { error += gap(damaged.at(x, y)[0], original.at(x, y)[0]) }
+            else if damaged.at(x, y) != original.at(x, y) { touched += 1 }
+        }
+    }
+    assert touched == 0
+    assert error / 1600 < 12
+    assert (try fill_hole(mut damaged, Gray.filled(240, 180, 255))) is .Err(_)
+    assert (try fill_hole(mut damaged, Gray.filled(240, 180, 0))) is .Err(_)
+}
+
+test "elements follow reading order and respect existing masks" {
+    let boxes: [[u64; 2]; 4] = [[10, 10], [70, 14], [12, 70], [72, 72]]
+    let sheet = draw(120, 120, { x, y =>
+        let inside = false
+        for b in boxes { inside = inside || (within(x, b[0], b[0] + 24) && within(y, b[1], b[1] + 24)) }
+        gray4(if inside { 20 } else { 255 })
+    })
+    let mask = Gray.filled(120, 120, 255)
+    let parts = separate(sheet, mask, 8)?
+    assert parts.len() == 4
+    for i in 0..4u64 {
+        for j in 0..4u64 { assert parts[j].at(boxes[i][0] + 12, boxes[i][1] + 12) == (if i == j { 255 } else { 0 }) }
+        assert parts[i].at(50, 50) == 0
+    }
+    let merged = separate(sheet, mask, 2)?
+    assert merged.len() == 2
+    for b in boxes { assert (merged[0].at(b[0] + 12, b[1] + 12) == 255) != (merged[1].at(b[0] + 12, b[1] + 12) == 255) }
+    let corner = shape_of(120, 120, { x, y => x >= 60 && y >= 60 })
+    assert (try separate(sheet, corner, 8)) is .Err(_)
+}
+
+test "the skin model loads and rejects photos without people" {
+    provide { Platform } {
+        let e = Engine.new(MODELS)
+        let message = ""
+        skin_of(mut e, stripes(64, 64)) catch { Bad { message: m } => { message = m.clone(); Gray.filled(1, 1, 0) } }
+        assert std.bytes.starts_with(std.bytes.of_str(message), std.bytes.of_str("No bare skin found"))
+    }
+}
+
+test "the skin mask hides ink on a photo and keeps the flat design complete" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let photo = layer_json(lab.put(Pix.filled(40, 40, [200, 150, 120, 255]))?)
+        let mask = lab.put(draw(20, 20, { x, _ => gray4(if x < 10 { 255 } else { 0 }) }))?
+        let ink = with(layer_json(lab.put(Pix.filled(40, 40, gray4(10)))?), "skinMask", jstr(mask))
+        let placed = lab.export(scene_json(40, 40, [photo.clone(), ink.clone()]))?
+        assert placed.at(5, 20) == gray4(10)
+        assert placed.at(35, 20) == [200, 150, 120, 255]
+        let reference = with(photo, "reference", jbool(true))
+        assert lab.export(scene_json(40, 40, [ink.clone()]))?.at(35, 20) == gray4(10)
+        assert lab.export(scene_json(40, 40, [reference, ink]))?.at(35, 20) == gray4(10)
+    }
+}
+
+priv fn block_mean(p: Pix, x: u64, y: u64, c: u64) -> f32 {
+    let sum: f32 = 0.0
+    for i in 0..64u64 { sum += p.at(x + i % 8, y + i / 8)[c].to_f32() }
+    sum / 64.0
+}
+
+test "the fill keeps lit skin apart from a similar wall" {
+    let truth = draw(240, 200, { x, y =>
+        let grain = ((x * 7 + y * 13) % 11).to_f32() - 5.0
+        let light = 1.2 - 0.5 * y.to_f32() / 200.0
+        let tone: [f32; 3] = if x < 70 { [112.0, 70.0, 66.0] } else { [104.0, 82.0, 58.0] }
+        [(tone[0] * light + grain).to_u8(), (tone[1] * light + grain).to_u8(), (tone[2] * light + grain).to_u8(), 255]
+    })
+    let hole = shape_of(240, 200, { x, y => square(x.to_f32() - 150.0) + square(y.to_f32() - 100.0) < 1600.0 })
+    let image = draw(240, 200, { x, y => if hole.at(x, y) > 0 { gray4(0) } else { truth.at(x, y) } })
+    fill_hole(mut image, hole)?
+    let worst: f32 = 0.0
+    for by in 0..9u64 {
+        for bx in 0..9u64 {
+            for c in 0..3u64 {
+                let (x, y) = (114 + bx * 8, 64 + by * 8)
+                worst = fmax(worst, (block_mean(image, x, y, c) - block_mean(truth, x, y, c)).abs())
+            }
+        }
+    }
+    assert worst < 14.0
+}
+
+test "the fill does not smudge a line cut by the selection" {
+    let image = draw(300, 240, { x, y =>
+        let r = (square(x.to_f32() - 150.0) + square(y.to_f32() - 100.0)).sqrt()
+        gray4(if (r - 40.0).abs() < 3.0 { 0 } else { 255 })
+    })
+    fill_hole(mut image, shape_of(300, 240, { x, y => within(x, 95, 205) && within(y, 90, 170) }))?
+    let smudged: u64 = 0
+    for y in 115..165u64 {
+        for x in 110..190u64 { if image.at(x, y)[0] < 235 { smudged += 1 } }
+    }
+    assert smudged < 40
+}

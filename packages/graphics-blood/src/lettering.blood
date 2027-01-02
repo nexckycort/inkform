@@ -1,0 +1,69 @@
+namespace ink
+
+priv fn amount(req: std.json.Value, key: str) -> f32 fails { Bad } {
+    let v = match req.get_view(key) {
+        .Some(x) => x.as_f64() ?? 9.0,
+        .None => 9.0,
+    }
+    if !(v >= -1.0 && v <= 1.0) { fail Bad { message: "Invalid lettering adjustment" } }
+    v.to_f32()
+}
+
+pub fn lettering(root: str, req: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let curve = amount(req, "curve")?
+    let warp = amount(req, "warp")?
+    let preview = flag(req, "preview")?
+    let bytes = read_bytes(text(req, "path")?)?
+    let head = image.inspect(bytes, image.Caps {}) catch { _ => fail Bad { message: "Cannot decode image" } }
+    if head.w == 0 || head.h == 0 || head.w > 3072 || head.h > 1536 { fail Bad { message: "Invalid lettering dimensions" } }
+    let out = bend_text(decode(bytes)?, curve, warp)
+    if !preview {
+        return Obj.new().text("file", store(root, out)?).int("width", out.w).int("height", out.h).done()
+    }
+    let dir = "$root/lettering-preview"
+    make_dir(dir)?
+    let old = std.sys.Fs.list(dir) catch { _ => fail Bad { message: "Cannot read $dir" } }
+    let names: Vec<str> = []
+    for f in old { names.push(f.name.clone()) }
+    names.sort()
+    for i in 1..umax(names.len(), 1) {
+        let name = names[i - 1].clone()
+        remove_file("$dir/$name") catch { _ => () }
+    }
+    let path = "$dir/${new_id()}.png"
+    save_png(path, out)?
+    Obj.new().text("path", path).done()
+}
+
+/// Remaps complete shaped runs so joining strokes and combining marks stay attached.
+pub fn bend_text(move src: Pix, curve: f32, warp: f32) -> Pix {
+    if curve == 0.0 && warp == 0.0 { return src }
+    let w = src.w
+    let h = src.h
+    let rise = w.to_f32() * 0.24 * curve
+    let radius = h.to_f32() * 0.5
+    let extra = rise.abs() + radius * 1.2 * warp.abs()
+    let out = Pix.new(w, h + extra.ceil().to_u64())
+    for x in 0..w {
+        let t = (2.0 * x.to_f32() + 1.0) / w.to_f32() - 1.0
+        let arch = 1.0 - t * t
+        let scale = 1.0 + 0.6 * warp * (2.0 * arch - 1.0)
+        let center = out.h.to_f32() * 0.5 + rise * (0.5 - arch)
+        for y in 0..out.h {
+            let sy = (y.to_f32() + 0.5 - center) / scale + radius - 0.5
+            if sy < 0.0 || sy > (h - 1).to_f32() { continue }
+            let row = sy.to_u64()
+            let a = src.at(x, row)
+            let b = src.at(x, umin(row + 1, h - 1))
+            let f = sy - row.to_f32()
+            let aa = a[3].to_f32() * (1.0 - f)
+            let ab = b[3].to_f32() * f
+            let alpha = aa + ab
+            if alpha < 0.5 { continue }
+            let c: [u8; 4] = [0, 0, 0, alpha.round().to_u8()]
+            for i in 0..3u64 { c[i] = ((a[i].to_f32() * aa + b[i].to_f32() * ab) / alpha).round().to_u8() }
+            out.set(x, y, c)
+        }
+    }
+    out
+}

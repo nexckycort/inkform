@@ -1,0 +1,42 @@
+namespace ink
+
+// Estimates that look at the photo under a design.
+
+pub struct Below { design: Layer, photo: Pix }
+
+/// Header fields only, without decoding.
+pub fn image_size(path: str) -> [u64; 2] needs { std.sys.Fs } fails { Bad } {
+    let head = image.inspect(read_bytes(path)?, image.Caps { max_pixels: 64_000_000 }) catch {
+        _ => fail Bad { message: "Cannot decode image" },
+    }
+    [head.w.to_u64(), head.h.to_u64()]
+}
+
+pub fn Scene.photo_below(mut s: Scene, mut e: Engine, root: str, index: u64, limit: u64) -> Below
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let placed = index > 0 && index < s.layers.len() && s.layers[index].visible
+    let covered = false
+    for i in 0..umin(index, s.layers.len()) { covered = covered || (s.layers[i].visible && s.layers[i].opacity > 0.0) }
+    if !placed || !covered { fail Bad { message: "Place a visible design over a photo first." } }
+    if s.angle != [0.0, 0.0] { fail Bad { message: "Reset the canvas angle to use a flat photo." } }
+    let size = s.size(limit)?
+    s.layers.truncate(index + 1)
+    let design = s.layers.try_pop() ?? fail Bad { message: "Choose a design layer" }
+    // Colored or dim lamps would hide the skin and shading that the estimators look for.
+    for l in mut s.layers { l.lights = [] }
+    Below { design: move design, photo: s.compose(mut e, root, size[0], size[1], false, false)? }
+}
+
+pub fn Scene.skin_mask(mut s: Scene, mut e: Engine, root: str, index: u64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { Bad } {
+    let below = s.photo_below(mut e, root, index, 1024)?
+    Obj.new().text("file", save_mask(root, skin_of(mut e, below.photo)?)?).done()
+}
+
+pub fn Scene.fit_wrap(mut s: Scene, mut e: Engine, root: str, index: u64) -> std.json.Value
+    needs { std.sys.Fs, std.tasks.Tasks } fails { Bad } {
+    let below = s.photo_below(mut e, root, index, 420)?
+    let d = below.design
+    let wrap = d.wrap
+    fit_design(below.photo, image_size(file(root, d.file)?)?, [d.x, d.y], d.rotation, mut wrap)?
+}

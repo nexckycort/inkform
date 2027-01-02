@@ -1,0 +1,46 @@
+namespace ink
+
+test "tone layers rebuild the image exactly" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let original = draw(3, 1, { x, _ => if x == 0 { gray4(20) } else if x == 1 { gray4(166) } else { [190, 12, 20, 255] } })
+        let parts = lab.call("split", on(one(lab.put(original)?, 3, 1)))?
+        assert parts.len() == 3
+        let result = Pix.new(3, 1)
+        for i in 0..3u64 { overlay(mut result, lab.open(text(dig(parts, "$i"), "file")?)?) }
+        assert result.px == original.px
+    }
+}
+
+test "a project can be cut moved erased and exported" {
+    provide { Bench } {
+        let lab = Lab.new()?
+        let original = Pix.filled(100, 100, [0, 0, 0, 255])
+        let state = one(lab.put(original)?, 100, 100)
+        let strokes = parse_json(r#"[{"points":[[0.5,0.5]],"restore":false,"size":0.2}]"#)?
+        let req = with(on(state), "strokes", strokes)
+        let parts = lab.call("cut", req)?
+        assert parts.len() == 2
+        assert lab.call("erase", req)?.len() == 1
+        let top = layer_json(text(dig(parts, "1"), "file")?)
+        let state = scene_json(100, 100, [layer_json(text(dig(parts, "0"), "file")?), top])
+        assert lab.render(state, 100, 100, false)?.px == original.px
+        let state = edit(state, "layers/1/x", jnum(0.3))
+        let img = lab.export(state)?
+        assert img.at(50, 50) == [255, 255, 255, 255]
+        assert img.at(15, 10) == [0, 0, 0, 255]
+        lab.call("save", Obj.new().put("data", state.clone()).done())?
+        assert same(dig(lab.call("open", Obj.new().done())?, "data"), state)
+    }
+}
+
+test "paths outside the project and invalid frames are rejected" {
+    provide { Bench } {
+        assert (try file(".", "../outside.png")) is .Err(_)
+        assert Scene.parse(one("1.png", 4096, 2))?.size(4096)? == [4096, 2]
+        assert (try Scene.parse(one("1.png", 4097, 2))?.size(1080)) is .Err(_)
+        let e = Engine.new("")
+        let none: Vec<u8> = []
+        assert (try e.preview(".", "{}", mut none)) is .Err(_)
+    }
+}

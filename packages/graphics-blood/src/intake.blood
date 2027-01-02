@@ -1,0 +1,91 @@
+namespace ink
+
+// Imported photos keep the upright position their camera recorded. The image package does not
+// read EXIF, so the tag is found here.
+
+priv fn number(d: [u8], at: u64, n: u64, little: bool) -> u64 {
+    let r: u64 = 0
+    if at + n > d.len() { return 0 }
+    for i in 0..n {
+        let b = d[at + i].to_u64()
+        r |= b << (8 * (if little { i } else { n - 1 - i }))
+    }
+    r
+}
+
+priv fn tiff_orientation(d: [u8]) -> u64 {
+    if d.len() < 8 || d[0] != d[1] || (d[0] != 'I' && d[0] != 'M') { return 1 }
+    let little = d[0] == 'I'
+    let at = number(d, 4, 4, little)
+    for i in 0..number(d, at, 2, little) {
+        let e = at + 2 + i * 12
+        if e + 12 > d.len() { break }
+        if number(d, e, 2, little) == 0x112 { return number(d, e + 8, 2, little) }
+    }
+    1
+}
+
+priv fn starts(d: [u8], at: u64, text: str) -> bool {
+    let t = std.bytes.of_str(text)
+    if at + t.len() > d.len() { return false }
+    for i in 0..t.len() { if d[at + i] != t[i] { return false } }
+    true
+}
+
+pub fn orientation(d: [u8]) -> u64 {
+    if d.len() > 4 && d[0] == 0xff && d[1] == 0xd8 {
+        let at: u64 = 2
+        while at + 4 <= d.len() && d[at] == 0xff && d[at + 1] != 0xda {
+            let size = number(d, at + 2, 2, false)
+            let end = umin(at + 2 + size, d.len())
+            if d[at + 1] == 0xe1 && starts(d, at + 4, "Exif\0\0") && end > at + 10 { return tiff_orientation(d[at + 10..end]) }
+            at += 2 + umax(size, 2)
+        }
+        return 1
+    }
+    let webp = starts(d, 0, "RIFF") && starts(d, 8, "WEBP")
+    let at: u64 = if webp { 12 } else { 8 }
+    if !webp && !starts(d, 1, "PNG") { return 1 }
+    while at + 8 <= d.len() {
+        let (name, size_at) = if webp { (at, at + 4) } else { (at + 4, at) }
+        let size = number(d, size_at, 4, webp)
+        let from = at + 8
+        if from + size > d.len() { break }
+        if starts(d, name, if webp { "EXIF" } else { "eXIf" }) {
+            let skip: u64 = if starts(d, from, "Exif\0\0") { 6 } else { 0 }
+            return tiff_orientation(d[from + umin(skip, size)..from + size])
+        }
+        at = from + (if webp { size + size % 2 } else { size + 4 })
+    }
+    1
+}
+
+pub fn upright(move p: Pix, turn: u64) -> Pix {
+    if turn < 2 || turn > 8 { return p }
+    let (w, h) = if turn >= 5 { (p.h, p.w) } else { (p.w, p.h) }
+    let out = Pix.new(w, h)
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = match turn {
+                2 => (p.w - 1 - x, y),
+                3 => (p.w - 1 - x, p.h - 1 - y),
+                4 => (x, p.h - 1 - y),
+                5 => (y, x),
+                6 => (y, p.h - 1 - x),
+                7 => (p.w - 1 - y, p.h - 1 - x),
+                _ => (p.w - 1 - y, x),
+            }
+            out.set(x, y, p.at(u, v))
+        }
+    }
+    out
+}
+
+pub fn import_image(root: str, path: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } fails { Bad } {
+    let bytes = read_bytes(path)?
+    let head = image.inspect(bytes, image.Caps { max_pixels: 1_000_000_000 }) catch { _ => fail Bad { message: "Cannot decode image" } }
+    if head.w.to_u64() * head.h.to_u64() > 32_000_000 { fail Bad { message: "Image exceeds 32 megapixels" } }
+    let p = upright(decode(bytes)?, orientation(bytes))
+    if umax(p.w, p.h) > 4096 { p = p.fit_within(4096, .Triangle) }
+    Obj.new().text("file", store(root, p)?).int("width", p.w).int("height", p.h).done()
+}

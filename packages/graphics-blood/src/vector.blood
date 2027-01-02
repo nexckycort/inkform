@@ -1,0 +1,77 @@
+namespace ink
+
+const SVG_LIMIT: u64 = 16 * 1024 * 1024
+
+@inline
+priv fn dark(p: Pix, c: Crop, x: u64, y: u64) -> bool { x < c.w && y < c.h && is_ink(p, c.x + x, c.y + y) }
+
+/// Each pixel contributes only its exposed sides. Shared edges disappear, which leaves closed
+/// paths with opposite winding around blank islands.
+priv fn exposed(p: Pix, c: Crop) -> Vec<u8> {
+    let stride = c.w + 1
+    let out = Vec.zeroed_u8(stride * (c.h + 1))
+    for y in 0..c.h {
+        for x in 0..c.w {
+            if !dark(p, c, x, y) { continue }
+            let i = y * stride + x
+            if y == 0 || !dark(p, c, x, y - 1) { out[i] |= 1 }
+            if !dark(p, c, x + 1, y) { out[i + 1] |= 2 }
+            if !dark(p, c, x, y + 1) { out[i + stride + 1] |= 4 }
+            if x == 0 || !dark(p, c, x - 1, y) { out[i + stride] |= 8 }
+        }
+    }
+    out
+}
+
+/// Follows one contour back to its start and removes its edges.
+priv fn follow(mut edges: [u8], start: u64, stride: u64, mut svg: str) fails { Bad } {
+    let i = start
+    let dir: u64 = 0
+    while edges[i] & (1u8 << dir.to_u8()) == 0 { dir += 1 }
+    svg.push("M${i % stride} ${i / stride}")
+    while true {
+        edges[i] &= ~(1u8 << dir.to_u8())
+        i = match dir {
+            0 => i + 1,
+            1 => i + stride,
+            2 => i - 1,
+            _ => i - stride,
+        }
+        if i == start {
+            svg.push("Z")
+            return
+        }
+        let next: u64 = 4
+        for d in [(dir + 1) % 4, dir, (dir + 3) % 4] {
+            if next == 4 && edges[i] & (1u8 << d.to_u8()) != 0 { next = d }
+        }
+        if next == 4 { fail Bad { message: "Broken stencil contour" } }
+        if dir != next {
+            svg.push(if dir % 2 == 0 { "H${i % stride}" } else { "V${i / stride}" })
+            if svg.len() > SVG_LIMIT { fail Bad { message: "Too many paths. Reduce detail or remove shadow dots." } }
+        }
+        dir = next
+    }
+}
+
+pub fn Plan.trace(s: Plan, p: Pix) -> str fails { Bad } {
+    let c = s.crop
+    let edges = exposed(p, c)
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\""
+    std.text.push_f32(mut svg, s.width, 4)
+    svg.push("mm\" height=\"")
+    std.text.push_f32(mut svg, s.height, 4)
+    svg.push("mm\" viewBox=\"0 0 ${c.w} ${c.h}\"><path fill-rule=\"evenodd\" ")
+    if s.mirror { svg.push("transform=\"translate(${c.w} 0) scale(-1 1)\" ") }
+    svg.push("d=\"")
+    let found = false
+    for start in 0..edges.len() {
+        while edges[start] != 0 {
+            found = true
+            follow(mut edges, start, c.w + 1, mut svg)?
+        }
+    }
+    if !found { fail Bad { message: "No dark shapes found. Increase the stencil contrast." } }
+    svg.push("\"/></svg>")
+    svg
+}

@@ -1,0 +1,114 @@
+namespace ink.nn
+
+pub enum Data {
+    Real(Vec<f32>)
+    Whole(Vec<i64>)
+    /// Signed weights that wait for their scale.
+    Byte(Vec<u8>)
+}
+
+pub struct Tensor { shape: Vec<u64>, data: Data }
+
+pub fn bad(what: str) -> ink.Bad { ink.Bad { message: "Model: $what" } }
+
+pub fn count(shape: [u64]) -> u64 {
+    let n: u64 = 1
+    for d in shape { n *= d }
+    n
+}
+
+pub fn Tensor.real(move shape: Vec<u64>, move v: Vec<f32>) -> Tensor { Tensor { shape: move shape, data: .Real(move v) } }
+pub fn Tensor.whole(move shape: Vec<u64>, move v: Vec<i64>) -> Tensor { Tensor { shape: move shape, data: .Whole(move v) } }
+
+pub fn Tensor.f(t: Tensor) -> view Vec<f32> from { t } fails { ink.Bad } {
+    match t.data {
+        .Real(v) => v,
+        _ => fail bad("expected numbers"),
+    }
+}
+
+pub fn Tensor.i(t: Tensor) -> view Vec<i64> from { t } fails { ink.Bad } {
+    match t.data {
+        .Whole(v) => v,
+        _ => fail bad("expected integers"),
+    }
+}
+
+pub fn Tensor.dim(t: Tensor, i: u64) -> u64 { t.shape[i] }
+
+/// Turns a possibly negative axis into an index.
+pub fn axis_of(a: i64, rank: u64) -> u64 { if a < 0 { (a + rank.to_i64()).to_u64() } else { a.to_u64() } }
+
+/// Sizes before and after an axis.
+pub fn around(shape: [u64], axis: u64) -> (u64, u64) { (count(shape[0..axis]), count(shape[axis + 1..])) }
+
+pub fn reshape(move t: Tensor, move shape: Vec<u64>) -> Tensor { Tensor { shape: move shape, data: move t.data } }
+
+pub fn strides(shape: [u64]) -> Vec<u64> {
+    let out: Vec<u64> = Vec.filled(shape.len(), 1)
+    let n: u64 = 1
+    let i = shape.len()
+    while i > 0 {
+        i -= 1
+        out[i] = n
+        n *= shape[i]
+    }
+    out
+}
+
+/// Strides of `shape` seen as `to`, with zero on the repeated axes.
+pub fn repeat_strides(shape: [u64], to: [u64]) -> Vec<u64> {
+    let own = strides(shape)
+    let out: Vec<u64> = Vec.filled(to.len(), 0)
+    let skip = to.len() - shape.len()
+    for i in 0..shape.len() {
+        if shape[i] != 1 { out[skip + i] = own[i] }
+    }
+    out
+}
+
+pub fn broadcast(a: [u64], b: [u64]) -> Vec<u64> fails { ink.Bad } {
+    let n = ink.umax(a.len(), b.len())
+    let out: Vec<u64> = Vec.filled(n, 1)
+    for i in 0..n {
+        let x: u64 = if i + a.len() >= n { a[i + a.len() - n] } else { 1 }
+        let y: u64 = if i + b.len() >= n { b[i + b.len() - n] } else { 1 }
+        if x != y && x != 1 && y != 1 { fail bad("shapes do not match") }
+        out[i] = if x == 1 { y } else { x }
+    }
+    out
+}
+
+/// Calls `f` with the offsets of every innermost run.
+pub fn each_run(shape: [u64], a: [u64], b: [u64], f: (u64, u64, u64) -> () from {}) {
+    let rank = shape.len()
+    let run: u64 = if rank == 0 { 1 } else { shape[rank - 1] }
+    let total = count(shape)
+    if total == 0 { return }
+    let at: Vec<u64> = Vec.filled(rank, 0)
+    let pa: u64 = 0
+    let pb: u64 = 0
+    for o in 0..total / run {
+        f(o * run, pa, pb)
+        if rank < 2 { continue }
+        let d = rank - 1
+        while d > 0 {
+            d -= 1
+            at[d] += 1
+            pa += a[d]
+            pb += b[d]
+            if at[d] < shape[d] { break }
+            pa -= a[d] * shape[d]
+            pb -= b[d] * shape[d]
+            at[d] = 0
+        }
+    }
+}
+
+/// Takes the numbers out so they can change in place.
+pub fn parts(move t: Tensor) -> (Vec<u64>, Vec<f32>) fails { ink.Bad } {
+    match move t {
+        Tensor { shape, data: .Real(v) } => (move shape, move v),
+        _ => fail bad("expected numbers"),
+    }
+}

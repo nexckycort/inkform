@@ -1,0 +1,155 @@
+namespace ink.nn
+
+pub struct Window {
+    kh: u64
+    kw: u64
+    sy: u64
+    sx: u64
+    dy: u64
+    dx: u64
+    pads: Vec<u64>
+}
+
+pub fn Window.out(w: Window, h: u64, wide: u64) -> (u64, u64) {
+    (
+        (h + w.pads[0] + w.pads[2] - w.dy * (w.kh - 1) - 1) / w.sy + 1,
+        (wide + w.pads[1] + w.pads[3] - w.dx * (w.kw - 1) - 1) / w.sx + 1,
+    )
+}
+
+/// One plane per output channel, filled with its bias.
+priv fn planes(channels: u64, size: u64, bias: [f32]) -> Vec<f32> {
+    if bias.len() == 0 { return Vec.filled(channels * size, 0.0) }
+    let out = Vec.with_capacity<f32>(channels * size)
+    for c in 0..channels {
+        for _ in 0..size { out.push(bias[c]) }
+    }
+    out
+}
+
+@overflow(wrap)
+priv fn add_scaled(v: f32, from: [f32], start: u64, step: u64, mut out: [f32]) {
+    if step == 1 {
+        let x = from[start..start + out.len()]
+        for i in 0..out.len() { out[i] += v * x[i] }
+    } else {
+        for i in 0..out.len() { out[i] += v * from[start + i * step] }
+    }
+}
+
+/// Filters one output channel from the input channels of its group.
+priv fn filter(x: [f32], h: u64, wide: u64, k: [f32], inputs: u64, w: Window, ow: u64, mut out: [f32]) {
+    let oh = out.len() / ow
+    for j in 0..inputs {
+        for ky in 0..w.kh {
+            for kx in 0..w.kw {
+                let v = k[(j * w.kh + ky) * w.kw + kx]
+                let left = w.pads[1]
+                let first = ink.div_ceil(ink.sub0(left, kx * w.dx), w.sx)
+                let end = ink.umin(ow, ink.div_ceil(ink.sub0(wide + left, kx * w.dx), w.sx))
+                if first >= end { continue }
+                for oy in 0..oh {
+                    let y = oy * w.sy + ky * w.dy
+                    if y < w.pads[0] || y - w.pads[0] >= h { continue }
+                    let from = (j * h + y - w.pads[0]) * wide + first * w.sx + kx * w.dx - left
+                    add_scaled(v, x, from, w.sx, mut out[oy * ow + first..oy * ow + end])
+                }
+            }
+        }
+    }
+}
+
+pub fn conv(x: Tensor, k: Tensor, bias: [f32], w: Window, groups: u64) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let (c, h, wide) = (x.dim(1), x.dim(2), x.dim(3))
+    let m = k.dim(0)
+    let (oh, ow) = w.out(h, wide)
+    let out = planes(m, oh * ow, bias)
+    let v = x.f()?.view_of()
+    let weights = k.f()?.view_of()
+    if groups == 1 {
+        let plain = w.kh == 1 && w.kw == 1 && w.sy == 1 && w.sx == 1
+        let from: Columns = if plain { .Matrix { stride: h * wide } } else {
+            .Image { channels: c, h, w: wide, kh: w.kh, kw: w.kw, sy: w.sy, sx: w.sx, dy: w.dy, dx: w.dx, top: w.pads[0], left: w.pads[1], ow }
+        }
+        gemm(weights, m, c * w.kh * w.kw, v, from, oh * ow, mut out)
+    } else {
+        let inputs = c / groups
+        let each = m / groups
+        let size = inputs * w.kh * w.kw
+        let some = share(m, 1)
+        std.tasks.par_for_chunks_mut(mut out, some * oh * ow) { i, part =>
+            for q in 0..part.len() / (oh * ow) {
+                let o = i * some + q
+                let from = o / each * inputs * h * wide
+                filter(v[from..from + inputs * h * wide], h, wide, weights[o * size..(o + 1) * size], inputs, w, ow, mut part[q * oh * ow..(q + 1) * oh * ow])
+            }
+        }
+    }
+    Tensor.real([1, m, oh, ow], move out)
+}
+
+/// Transposed convolution whose kernel tiles the output, the only kind the models use.
+pub fn spread(x: Tensor, k: Tensor, bias: [f32], w: Window) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    if w.kh != w.sy || w.kw != w.sx { fail bad("overlapping transposed convolution") }
+    let (c, h, wide) = (x.dim(1), x.dim(2), x.dim(3))
+    let m = k.dim(1)
+    let cells = m * w.kh * w.kw
+    let weights = k.f()?
+    let turned: Vec<f32> = Vec.filled(cells * c, 0.0)
+    for i in 0..c {
+        for j in 0..cells { turned[j * c + i] = weights[i * cells + j] }
+    }
+    let n = h * wide
+    let flat: Vec<f32> = Vec.filled(cells * n, 0.0)
+    gemm(turned, cells, c, x.f()?.view_of(), .Matrix { stride: n }, n, mut flat)
+    let (oh, ow) = (h * w.kh, wide * w.kw)
+    let out = planes(m, oh * ow, bias)
+    for j in 0..cells {
+        let (kx, ky, o) = (j % w.kw, j / w.kw % w.kh, j / (w.kw * w.kh))
+        for y in 0..h {
+            let to = (o * oh + y * w.kh + ky) * ow + kx
+            for i in 0..wide { out[to + i * w.kw] += flat[j * n + y * wide + i] }
+        }
+    }
+    Tensor.real([1, m, oh, ow], move out)
+}
+
+/// Largest value of every two by two block. Odd edges keep a shorter block.
+pub fn max_pool(x: Tensor, w: Window) -> Tensor fails { ink.Bad } {
+    if w.kh != 2 || w.kw != 2 || w.sy != 2 || w.sx != 2 { fail bad("pool size") }
+    let (c, h, wide) = (x.dim(1), x.dim(2), x.dim(3))
+    let (oh, ow) = (ink.div_ceil(h, 2), ink.div_ceil(wide, 2))
+    let v = x.f()?
+    let out = Vec.with_capacity<f32>(c * oh * ow)
+    for o in 0..c {
+        for y in 0..oh {
+            let top = (o * h + 2 * y) * wide
+            let low = (o * h + ink.umin(2 * y + 1, h - 1)) * wide
+            for i in 0..ow {
+                let l = 2 * i
+                let r = ink.umin(l + 1, wide - 1)
+                out.push(ink.fmax(ink.fmax(v[top + l], v[top + r]), ink.fmax(v[low + l], v[low + r])))
+            }
+        }
+    }
+    Tensor.real([1, c, oh, ow], move out)
+}
+
+pub fn matmul(a: Tensor, b: Tensor) -> Tensor needs { std.tasks.Tasks } fails { ink.Bad } {
+    let (ra, rb) = (a.shape.len(), b.shape.len())
+    let k = b.dim(rb - 2)
+    let n = b.dim(rb - 1)
+    if ra < 2 || a.dim(ra - 1) != k { fail bad("matrix sizes") }
+    let batches: u64 = if rb == 2 { 1 } else { count(b.shape.view_of()[0..rb - 2]) }
+    let m = count(a.shape) / k / batches
+    if rb > 2 && m != a.dim(ra - 2) { fail bad("matrix batches") }
+    let x = a.f()?.view_of()
+    let y = b.f()?.view_of()
+    let out: Vec<f32> = Vec.filled(batches * m * n, 0.0)
+    for i in 0..batches {
+        gemm(x[i * m * k..(i + 1) * m * k], m, k, y[i * k * n..(i + 1) * k * n], .Matrix { stride: n }, n, mut out[i * m * n..(i + 1) * m * n])
+    }
+    let shape = a.shape.clone()
+    shape[ra - 1] = n
+    Tensor.real(move shape, move out)
+}
